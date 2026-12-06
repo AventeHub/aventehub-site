@@ -1,0 +1,26 @@
+name: voice-engine
+# One-off: copy the open-source voice engine (vosk-browser 0.0.8, Apache-2.0) and the small
+# English model into our own site, so the teleprompter loads nothing from third-party hosts.
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download engine + model
+        run: |
+          set -e
+          mkdir -p studio/prompter/engine
+          npm pack vosk-browser@0.0.8 >/dev/null && tar xzf vosk-browser-0.0.8.tgz && cp package/dist/vosk.js studio/prompter/engine/vosk.js && rm -rf package vosk-browser-0.0.8.tgz
+          curl -sSfL -o studio/prompter/engine/model-en-small.tar.gz https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz
+          ls -la studio/prompter/engine
+          sha256sum studio/prompter/engine/*
+      - name: Commit
+        run: |
+          git config user.name "avente-bot"
+          git config user.email "bot@aventehub.com"
+          git add studio/prompter/engine
+          git commit -m "Self-host the teleprompter voice engine + model" || echo nothing
+          git push

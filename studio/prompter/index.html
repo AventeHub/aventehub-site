@@ -235,10 +235,10 @@ function onHeard(text,isFinal){
    so on iPhone we never use it: our own engine listens to the SAME microphone stream
    that is being recorded. The voice model (~40 MB) downloads once and is kept on the phone. */
 let audioCtx=null, micSource=null, vosk=null, vrec=null, vproc=null, localOn=false, localLoading=null;
-const MODEL_URL='https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz';
+const MODEL_URL='/studio/prompter/engine/model-en-small.tar.gz';   // our own copy: nothing loads from third parties
 function loadScript(u){return new Promise((ok,no)=>{if(window.Vosk)return ok();const e=document.createElement('script');e.src=u;e.onload=ok;e.onerror=()=>no(new Error('engine download failed'));document.head.appendChild(e)})}
 async function modelURL(){
-  try{const c=await caches.open('avente-voice-v1');let r=await c.match(MODEL_URL);
+  try{const c=await caches.open('avente-voice-v2');let r=await c.match(MODEL_URL);
     if(!r){status.textContent='⬇️ Downloading the voice engine (40 MB, only the first time)…';const f=await fetch(MODEL_URL);if(!f.ok)throw 0;await c.put(MODEL_URL,f.clone());r=f}
     return URL.createObjectURL(await r.blob())}catch(e){return MODEL_URL}
 }
@@ -247,7 +247,7 @@ async function loadLocal(){
   if(localLoading) return localLoading;
   localLoading=(async()=>{
     status.textContent='⬇️ Preparing the voice engine…';
-    await loadScript('https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js');
+    await loadScript('/studio/prompter/engine/vosk.js');
     vosk=await Vosk.createModel(await modelURL());
     return vosk;})();
   try{return await localLoading}finally{localLoading=null}
