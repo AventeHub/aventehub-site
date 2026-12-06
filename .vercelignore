@@ -6,6 +6,4 @@
 /social/media/
 .github/
 README.md
-# tools/ holds internal scripts; only the teleprompter page is deployed
-tools/*
-!tools/prompter/
+tools/
