@@ -41,7 +41,8 @@ button:disabled{opacity:.45;cursor:default}
   <div class="small">Reels: 1–5 photos. Long videos: up to 40 photos (they repeat with new moves). A new shot every ~3 s.</div>
   <label>2 · First move (the hook)</label>
   <select id="preset">
-    <option value="walkin">🚶 Walk-in (dolly into the room)</option>
+    <option value="walk" selected>🚪 Walkthrough (travel to the door, push through)</option>
+    <option value="walkin">🚶 Walk-in (gentle dolly)</option>
     <option value="glide">↔️ Glide (slide past the room)</option>
     <option value="orbit">🔄 Orbit (arc around the subject)</option>
     <option value="crane">⬆️ Crane up</option>
@@ -109,9 +110,10 @@ uniform float zoom;      // base zoom (keeps the frame edges hidden)
 uniform float focus;     // depth that stays still
 uniform float light;     // 0 = lights off, 1 = on
 uniform float lightsMode;
+uniform vec2 center;     // where the camera is heading (the door, the stair, the glass)
 float D(vec2 q){ return texture(dep, q).r; }   // 1 = near, 0 = far
 void main(){
-  vec2 base = (uv-0.5)/zoom + 0.5;
+  vec2 base = (uv-0.5)/zoom + center;
   // steep parallax: march from the nearest layer to the farthest, stop at the first surface we hit
   const int N = 96;
   vec2 hit = base; float prevL = 1.0; vec2 prevP = base; float prevDiff = -1.0;
@@ -149,7 +151,7 @@ if (gl) {
   const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
   const a = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-  ['img','dep','shift','dolly','zoom','focus','light','lightsMode'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+  ['img','dep','shift','dolly','zoom','focus','light','lightsMode','center'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
   gl.uniform1i(U.img, 0); gl.uniform1i(U.dep, 1);
 }
 function tex(unit, src, w, h, isDepth){
@@ -231,66 +233,82 @@ function maxFilter(a, w, h, r){ const t = new Float32Array(a.length), o = new Fl
 
 /* ---------- camera moves ---------- */
 const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;   // calm start and stop
-function cam(preset, t, s, dir){
+function cam(preset, t, s, dir, tx = 0.5, ty = 0.5){
   const e = ease(t), k = s;                                   // k = depth strength 0.02..0.14
-  let sx = 0, sy = 0, dolly = 0, light = 1;
+  let sx = 0, sy = 0, dolly = 0, light = 1, travel = 0, cx = 0.5, cy = 0.5;
+  if (preset === 'walk'){                                     // a real walk: steady forward travel with a light step rhythm
+    const w = t * 0.35 + e * 0.65;                            // keeps moving, no long stop
+    travel = 0.85 * w; cx = 0.5 + (tx - 0.5) * Math.min(1, w * 1.1); cy = 0.5 + (ty - 0.5) * Math.min(1, w * 1.1);
+    dolly = 1.6 * k * w; sy = 0.0035 * Math.sin(t * Math.PI * 6) * (1 - t * 0.5);
+  }
   if (preset === 'walkin' || preset === 'lights'){ dolly = 0.55 * k * 4 * e * dir; sy = -0.15 * k * e; }
   if (preset === 'glide'){ sx = k * (2 * e - 1) * dir; dolly = 0.6 * k; }
   if (preset === 'orbit'){ sx = k * Math.sin((e - 0.5) * Math.PI) * dir; sy = -0.25 * k * Math.cos((e - 0.5) * Math.PI); dolly = 0.8 * k; }
   if (preset === 'crane'){ sy = k * (1 - 2 * e) * dir; dolly = 0.5 * k; }
   if (preset === 'reveal'){ sx = 1.6 * k * (1 - e) * dir; dolly = 1.2 * k * e; }
   if (preset === 'lights'){ light = Math.min(1, Math.max(0, (t - 0.18) / 0.5)); }
-  const zoom = 1 + 2.2 * k + Math.abs(dolly) * 0.6;           // hide the frame edges
-  return { sx, sy, dolly, zoom, light };
+  const zoom = (1 + 2.2 * k + Math.abs(dolly) * 0.6) * (1 + travel);   // hide the frame edges + forward travel
+  const m = 0.5 / zoom; cx = Math.min(1 - m, Math.max(m, cx)); cy = Math.min(1 - m, Math.max(m, cy));
+  return { sx, sy, dolly, zoom, light, cx, cy };
 }
 /* ---------- shots: each photo gets its own move; a new shot every ~3 s ---------- */
 const photos = [];      // {img, dep, thumb}
 let shots = [];         // {photo, preset, dir}
 const VARIETY = ['glide', 'orbit', 'reveal', 'crane', 'walkin', 'lights'];
+const WALKMODE = () => $('preset').value === 'walk';
 function planShots(){
   const dur = +$('dur').value, n = dur <= 6 ? 1 : Math.round(dur / 3);
   const first = $('preset').value, d0 = +$('dir').value;
   const keep = shots; shots = [];
   for (let i = 0; i < n; i++){
     const photo = photos.length ? i % photos.length : 0;
-    let preset = i === 0 ? first : VARIETY[(VARIETY.indexOf(first) + i) % VARIETY.length];
-    if (i > 0 && preset === shots[i - 1].preset) preset = VARIETY[(VARIETY.indexOf(preset) + 1) % VARIETY.length];
+    let preset = i === 0 || first === 'walk' ? first : VARIETY[(VARIETY.indexOf(first) + i) % VARIETY.length];
+    if (i > 0 && first !== 'walk' && preset === shots[i - 1].preset) preset = VARIETY[(VARIETY.indexOf(preset) + 1) % VARIETY.length];
     const dir = i % 2 ? -d0 : d0;
-    shots.push(keep[i] && keep[i].custom ? keep[i] : { photo, preset, dir });
+    shots.push(keep[i] && keep[i].custom ? keep[i] : { photo, preset, dir, tx: (keep[i] && keep[i].tx) || 0.5, ty: (keep[i] && keep[i].ty) || 0.55 });
   }
   renderShotList();
 }
-const NAMES = { walkin: '🚶 Walk-in', glide: '↔️ Glide', orbit: '🔄 Orbit', crane: '⬆️ Crane', reveal: '🧱 Reveal', lights: '💡 Lights on' };
+const NAMES = { walk: '🚪 Walkthrough', walkin: '🚶 Walk-in', glide: '↔️ Glide', orbit: '🔄 Orbit', crane: '⬆️ Crane', reveal: '🧱 Reveal', lights: '💡 Lights on' };
 function renderShotList(){
-  if (photos.length && shots.length > 12){ $('shots').textContent = `${shots.length} shots · ${(+$('dur').value / shots.length).toFixed(1)} s each · hook = ${NAMES[shots[0].preset]} · moves rotate automatically through ${photos.length} photo(s)`; return; }
+  if (photos.length && shots.length > 12){ /* long video: compact view */ $('shots').textContent = `${shots.length} shots · ${(+$('dur').value / shots.length).toFixed(1)} s each · hook = ${NAMES[shots[0].preset]} · moves rotate automatically through ${photos.length} photo(s)`; return; }
   if (!photos.length){ $('shots').textContent = 'Add photos to see the shot list.'; return; }
   const seg = (+$('dur').value / shots.length).toFixed(1);
   $('shots').innerHTML = shots.map((sh, i) => `<div style="display:flex;gap:8px;align-items:center;margin:6px 0">
-    <img src="${photos[sh.photo].thumb}" style="width:34px;height:60px;object-fit:cover;border-radius:4px">
+    <span style="position:relative;display:inline-block"><img class="shotT" data-i="${i}" title="Tap where the camera should go (door, stair, glass)" src="${photos[sh.photo].thumb}" style="width:54px;height:96px;object-fit:cover;border-radius:4px;cursor:crosshair"><i style="position:absolute;left:${sh.tx * 100}%;top:${sh.ty * 100}%;width:10px;height:10px;margin:-5px;border:2px solid #c9a27a;border-radius:50%;pointer-events:none"></i></span>
     <span style="width:46px">${i === 0 ? 'Hook' : 'Shot ' + (i + 1)}<br>${seg} s</span>
     <select data-i="${i}" class="shotP" style="flex:1">${Object.entries(NAMES).map(([k, v]) => `<option value="${k}"${k === sh.preset ? ' selected' : ''}>${v}</option>`).join('')}</select>
     <select data-i="${i}" class="shotF" style="width:70px">${photos.map((_, j) => `<option value="${j}"${j === sh.photo ? ' selected' : ''}>Photo ${j + 1}</option>`).join('')}</select></div>`).join('');
+  document.querySelectorAll('.shotT').forEach(e => e.onclick = ev => { const r = e.getBoundingClientRect(), sh = shots[+e.dataset.i]; sh.tx = (ev.clientX - r.left) / r.width; sh.ty = (ev.clientY - r.top) / r.height; renderShotList(); if (!playing) frame((+e.dataset.i + 0.9) / shots.length); });
   document.querySelectorAll('.shotP').forEach(e => e.onchange = () => { const sh = shots[+e.dataset.i]; sh.preset = e.value; sh.custom = true; if (!playing) frame(0.5); });
   document.querySelectorAll('.shotF').forEach(e => e.onchange = () => { const sh = shots[+e.dataset.i]; sh.photo = +e.value; sh.custom = true; if (!playing) frame(0.5); });
 }
-function drawShot(sh, t){
+function drawShot(sh, t, push = 0){
   const ph = photos[sh.photo];
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ph.img);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ph.dep);
   const s = +$('str').value / 100, f = +$('foc').value / 100;
-  const c = cam(sh.preset, Math.min(1, Math.max(0, t)), s, sh.dir);
+  const c = cam(sh.preset, Math.min(1, Math.max(0, t)), s, sh.dir, sh.tx ?? 0.5, sh.ty ?? 0.55);
+  if (push){ c.zoom *= 1 + push; const m = 0.5 / c.zoom; c.cx = Math.min(1 - m, Math.max(m, c.cx + ((sh.tx ?? .5) - c.cx) * push)); c.cy = Math.min(1 - m, Math.max(m, c.cy + ((sh.ty ?? .55) - c.cy) * push)); }
   gl.viewport(0, 0, W, H);
-  gl.uniform2f(U.shift, c.sx, c.sy); gl.uniform1f(U.dolly, c.dolly); gl.uniform1f(U.zoom, c.zoom);
+  gl.uniform2f(U.shift, c.sx, c.sy); gl.uniform1f(U.dolly, c.dolly); gl.uniform1f(U.zoom, c.zoom); gl.uniform2f(U.center, c.cx, c.cy);
   gl.uniform1f(U.focus, f); gl.uniform1f(U.light, c.light); gl.uniform1f(U.lightsMode, sh.preset === 'lights' ? 1 : 0);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 const FADE = 0.35;   // seconds of soft dissolve between shots
+const PUSH = 0.55;   // walkthrough: seconds of push-through into the next space
 function frame(u){   // u = 0..1 over the whole reel
   const dur = +$('dur').value, T = u * dur, n = shots.length, len = dur / n;
   const i = Math.min(n - 1, Math.floor(T / len)), lt = (T - i * len) / len;
-  drawShot(shots[i], lt); out.globalAlpha = 1; out.drawImage(glc, 0, 0);
-  const into = T - (i + 1) * len + FADE;                     // overlap with the next shot
-  if (i < n - 1 && into > 0){ drawShot(shots[i + 1], 0); out.globalAlpha = Math.min(1, into / FADE); out.drawImage(glc, 0, 0); out.globalAlpha = 1; }
+  const walk = shots[i].preset === 'walk' && i < n - 1, F = walk ? PUSH : FADE;
+  const into = T - (i + 1) * len + F;                         // overlap with the next shot
+  const pr = i < n - 1 && into > 0 ? Math.min(1, into / F) : 0;
+  drawShot(shots[i], lt, walk ? pr * pr * 1.6 : 0); out.globalAlpha = 1; out.drawImage(glc, 0, 0);
+  if (pr > 0){
+    // walkthrough: the next space comes in already moving forward (feels like stepping through the door)
+    drawShot(shots[i + 1], walk ? -0.08 * (1 - pr) : 0);
+    out.globalAlpha = walk ? Math.min(1, Math.pow(pr, 1.4) * 1.15) : pr; out.drawImage(glc, 0, 0); out.globalAlpha = 1;
+  }
   const hook = $('hook').value.trim();
   if (hook && T < 2.6){                                       // on-screen hook, top third (DNA 22d)
     const a = T < 0.15 ? T / 0.15 : (T > 2.2 ? Math.max(0, (2.6 - T) / 0.4) : 1);
@@ -332,6 +350,7 @@ async function addPhotos(blobs){
   } catch (e) { console.error(e); status('⚠️ ' + e.message); }
 }
 $('file').onchange = e => { const f = [...e.target.files]; if (f.length) addPhotos(f); };
+window.__motionSetTargets = list => { list.forEach((t, i) => { if (shots[i]){ shots[i].tx = t[0]; shots[i].ty = t[1]; } }); renderShotList(); };   // used by tests
 window.__motionPrepareUrl = async (...urls) => addPhotos(await Promise.all(urls.map(async u => (await fetch(u)).blob())));   // used by tests
 $('bPlay').onclick = () => {
   if (playing) { playing = false; cancelAnimationFrame(raf); $('bPlay').textContent = '▶️ Preview'; return; }
