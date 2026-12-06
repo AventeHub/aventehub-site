@@ -25,7 +25,7 @@ button:disabled{opacity:.45;cursor:default}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 #status{margin-top:12px;color:var(--mut);min-height:40px;font-size:14px}
 #stageWrap{display:flex;justify-content:center;align-items:flex-start}
-#view{height:min(78vh,900px);aspect-ratio:9/16;background:#000;border-radius:12px;border:1px solid var(--line)}
+#view{max-height:78vh;max-width:100%;background:#000;border-radius:12px;border:1px solid var(--line)}
 #bar{height:4px;background:#222;border-radius:3px;margin-top:8px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--acc)}
 .small{font-size:12px;color:var(--mut)}
 #dl{display:none;margin-top:10px}
@@ -37,8 +37,9 @@ button:disabled{opacity:.45;cursor:default}
 <main>
 <section class="panel">
   <label>1 · Photo</label>
-  <input id="file" type="file" accept="image/*">
-  <label>2 · Camera move</label>
+  <input id="file" type="file" accept="image/*" multiple>
+  <div class="small">Reels: 1–5 photos. Long videos: up to 40 photos (they repeat with new moves). A new shot every ~3 s.</div>
+  <label>2 · First move (the hook)</label>
   <select id="preset">
     <option value="walkin">🚶 Walk-in (dolly into the room)</option>
     <option value="glide">↔️ Glide (slide past the room)</option>
@@ -47,8 +48,14 @@ button:disabled{opacity:.45;cursor:default}
     <option value="reveal">🧱 Reveal (from behind the foreground)</option>
     <option value="lights">💡 Lights on + walk-in</option>
   </select>
+  <label>Format</label>
+  <select id="fmt"><option value="9x16">📱 9:16 · Reels, TikTok, Shorts, stories</option><option value="16x9">🖥️ 16:9 · YouTube, LinkedIn, website</option><option value="1x1">⬛ 1:1 · LinkedIn / feed square</option></select>
   <label>Length</label>
-  <select id="dur"><option value="5">5 s</option><option value="6" selected>6 s</option><option value="8">8 s</option></select>
+  <select id="dur"><option value="6">6 s · single move</option><option value="10">10 s · 3 shots</option><option value="12" selected>12 s · 4 shots</option><option value="15">15 s · 5 shots</option><option value="30">30 s · 10 shots</option><option value="60">1 min · 20 shots</option><option value="120">2 min · 40 shots</option><option value="180">3 min · 60 shots</option></select>
+  <label>Hook text on screen (first 2.5 s, ≤ 6 words)</label>
+  <input id="hook" type="text" maxlength="48" placeholder="Is track lighting worth it?" style="width:100%;background:#0f0f12;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px">
+  <label>Shots</label>
+  <div id="shots" class="small">Add photos to see the shot list.</div>
   <label>Depth strength <span id="strV"></span></label>
   <input id="str" type="range" min="2" max="14" value="7">
   <label>Focus point (what stays still) <span id="focV"></span></label>
@@ -62,9 +69,9 @@ button:disabled{opacity:.45;cursor:default}
   <div id="bar"><i></i></div>
   <div id="status">Choose a photo (ChatGPT still, render or real photo). Best: 9:16, sharp, warm light.</div>
   <div id="dl"></div>
-  <p class="small">Output: 1080×1920, 30 fps MP4, no sound (the cut adds our signature music + end card). Gentle moves look real; strong moves show edges.</p>
+  <p class="small">Output: 1080×1920, 30 fps MP4. Built for retention: hook in the first 1.5 s, a new shot every ~3 s, soft dissolves. No sound (the cut adds our signature music + end card).</p>
 </section>
-<section id="stageWrap"><canvas id="view" width="1080" height="1920"></canvas></section>
+<section id="stageWrap"><canvas id="view" width="1080" height="1920"></canvas><canvas id="glc" width="1080" height="1920" style="display:none"></canvas></section>
 </main>
 
 <script type="module">
@@ -75,8 +82,9 @@ button:disabled{opacity:.45;cursor:default}
 import * as ort from './engine/ort.all.min.mjs';
 import { Muxer, ArrayBufferTarget } from './engine/mp4-muxer.mjs';
 
-const W = 1080, H = 1920, FPS = 30;
-const DW = 518, DH = 924;                       // depth input (multiples of 14, 9:16)
+let W = 1080, H = 1920; const FPS = 30;
+let DW = 518, DH = 924;                         // depth input (multiples of 14)
+const FMT = { '9x16': [1080, 1920, 518, 924], '16x9': [1920, 1080, 924, 518], '1x1': [1080, 1080, 518, 518] };
 const $ = id => document.getElementById(id);
 const status = t => { $('status').textContent = t; };
 const bar = f => { $('bar').firstChild.style.width = Math.round(f * 100) + '%'; };
@@ -85,8 +93,9 @@ ort.env.wasm.wasmPaths = '/studio/motion/engine/';
 ort.env.wasm.numThreads = 1;
 
 /* ---------- WebGL renderer ---------- */
-const view = $('view');
-const gl = view.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
+const view = $('view'); const out = view.getContext('2d');
+const glc = $('glc');
+const gl = glc.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
 if (!gl) status('⚠️ This browser has no WebGL2. Use Chrome on the mini PC.');
 const VS = `#version 300 es
 in vec2 p; out vec2 uv; void main(){ uv = p*0.5+0.5; uv.y = 1.0-uv.y; gl_Position = vec4(p,0.,1.); }`;
@@ -125,7 +134,7 @@ void main(){
   if (lightsMode > 0.5){
     float lum = dot(c, vec3(0.2126,0.7152,0.0722));
     float m = smoothstep(0.50, 0.92, lum);                 // the bright parts = the light lines
-    vec3 off = c * mix(0.62, 0.16, m);                      // room dimmer, lights almost off
+    vec3 off = c * mix(0.45, 0.08, m);                      // room dimmer, lights almost off
     off = mix(off, vec3(dot(off,vec3(0.333))), 0.15*m);
     c = mix(off, c, smoothstep(0.0,1.0,light));
   }
@@ -155,6 +164,7 @@ function tex(unit, src, w, h, isDepth){
 
 /* ---------- photo in, 9:16 cover crop ---------- */
 const src = document.createElement('canvas'); src.width = W; src.height = H;
+function setFormat(f){ [W, H, DW, DH] = FMT[f]; for (const c of [view, glc, src]){ c.width = W; c.height = H; } }
 async function loadPhoto(blob){
   const bmp = await createImageBitmap(blob);
   const ctx = src.getContext('2d'); const r = Math.max(W / bmp.width, H / bmp.height);
@@ -233,36 +243,100 @@ function cam(preset, t, s, dir){
   const zoom = 1 + 2.2 * k + Math.abs(dolly) * 0.6;           // hide the frame edges
   return { sx, sy, dolly, zoom, light };
 }
-function draw(t){
-  const s = +$('str').value / 100, f = +$('foc').value / 100, p = $('preset').value, dir = +$('dir').value;
-  const c = cam(p, t, s, dir);
+/* ---------- shots: each photo gets its own move; a new shot every ~3 s ---------- */
+const photos = [];      // {img, dep, thumb}
+let shots = [];         // {photo, preset, dir}
+const VARIETY = ['glide', 'orbit', 'reveal', 'crane', 'walkin', 'lights'];
+function planShots(){
+  const dur = +$('dur').value, n = dur <= 6 ? 1 : Math.round(dur / 3);
+  const first = $('preset').value, d0 = +$('dir').value;
+  const keep = shots; shots = [];
+  for (let i = 0; i < n; i++){
+    const photo = photos.length ? i % photos.length : 0;
+    let preset = i === 0 ? first : VARIETY[(VARIETY.indexOf(first) + i) % VARIETY.length];
+    if (i > 0 && preset === shots[i - 1].preset) preset = VARIETY[(VARIETY.indexOf(preset) + 1) % VARIETY.length];
+    const dir = i % 2 ? -d0 : d0;
+    shots.push(keep[i] && keep[i].custom ? keep[i] : { photo, preset, dir });
+  }
+  renderShotList();
+}
+const NAMES = { walkin: '🚶 Walk-in', glide: '↔️ Glide', orbit: '🔄 Orbit', crane: '⬆️ Crane', reveal: '🧱 Reveal', lights: '💡 Lights on' };
+function renderShotList(){
+  if (photos.length && shots.length > 12){ $('shots').textContent = `${shots.length} shots · ${(+$('dur').value / shots.length).toFixed(1)} s each · hook = ${NAMES[shots[0].preset]} · moves rotate automatically through ${photos.length} photo(s)`; return; }
+  if (!photos.length){ $('shots').textContent = 'Add photos to see the shot list.'; return; }
+  const seg = (+$('dur').value / shots.length).toFixed(1);
+  $('shots').innerHTML = shots.map((sh, i) => `<div style="display:flex;gap:8px;align-items:center;margin:6px 0">
+    <img src="${photos[sh.photo].thumb}" style="width:34px;height:60px;object-fit:cover;border-radius:4px">
+    <span style="width:46px">${i === 0 ? 'Hook' : 'Shot ' + (i + 1)}<br>${seg} s</span>
+    <select data-i="${i}" class="shotP" style="flex:1">${Object.entries(NAMES).map(([k, v]) => `<option value="${k}"${k === sh.preset ? ' selected' : ''}>${v}</option>`).join('')}</select>
+    <select data-i="${i}" class="shotF" style="width:70px">${photos.map((_, j) => `<option value="${j}"${j === sh.photo ? ' selected' : ''}>Photo ${j + 1}</option>`).join('')}</select></div>`).join('');
+  document.querySelectorAll('.shotP').forEach(e => e.onchange = () => { const sh = shots[+e.dataset.i]; sh.preset = e.value; sh.custom = true; if (!playing) frame(0.5); });
+  document.querySelectorAll('.shotF').forEach(e => e.onchange = () => { const sh = shots[+e.dataset.i]; sh.photo = +e.value; sh.custom = true; if (!playing) frame(0.5); });
+}
+function drawShot(sh, t){
+  const ph = photos[sh.photo];
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ph.img);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ph.dep);
+  const s = +$('str').value / 100, f = +$('foc').value / 100;
+  const c = cam(sh.preset, Math.min(1, Math.max(0, t)), s, sh.dir);
   gl.viewport(0, 0, W, H);
   gl.uniform2f(U.shift, c.sx, c.sy); gl.uniform1f(U.dolly, c.dolly); gl.uniform1f(U.zoom, c.zoom);
-  gl.uniform1f(U.focus, f); gl.uniform1f(U.light, c.light); gl.uniform1f(U.lightsMode, p === 'lights' ? 1 : 0);
+  gl.uniform1f(U.focus, f); gl.uniform1f(U.light, c.light); gl.uniform1f(U.lightsMode, sh.preset === 'lights' ? 1 : 0);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+const FADE = 0.35;   // seconds of soft dissolve between shots
+function frame(u){   // u = 0..1 over the whole reel
+  const dur = +$('dur').value, T = u * dur, n = shots.length, len = dur / n;
+  const i = Math.min(n - 1, Math.floor(T / len)), lt = (T - i * len) / len;
+  drawShot(shots[i], lt); out.globalAlpha = 1; out.drawImage(glc, 0, 0);
+  const into = T - (i + 1) * len + FADE;                     // overlap with the next shot
+  if (i < n - 1 && into > 0){ drawShot(shots[i + 1], 0); out.globalAlpha = Math.min(1, into / FADE); out.drawImage(glc, 0, 0); out.globalAlpha = 1; }
+  const hook = $('hook').value.trim();
+  if (hook && T < 2.6){                                       // on-screen hook, top third (DNA 22d)
+    const a = T < 0.15 ? T / 0.15 : (T > 2.2 ? Math.max(0, (2.6 - T) / 0.4) : 1);
+    out.save(); out.globalAlpha = a; out.textAlign = 'center'; out.textBaseline = 'middle';
+    out.font = `600 ${Math.round(Math.min(W, H) * 0.068)}px Georgia, "Times New Roman", serif`; out.shadowColor = 'rgba(0,0,0,.75)'; out.shadowBlur = 18;
+    const words = hook.split(/\s+/), lines = []; let line = '';
+    words.forEach(w => { const tryL = line ? line + ' ' + w : w; if (out.measureText(tryL).width > W * 0.84 && line){ lines.push(line); line = w } else line = tryL });
+    if (line) lines.push(line);
+    const lh = Math.round(Math.min(W, H) * 0.085); lines.forEach((l, k) => out.fillText(l, W / 2, H * 0.17 + k * lh - (lines.length - 1) * lh / 2));
+    out.restore();
+  }
 }
 
 /* ---------- UI ---------- */
 let ready = false, playing = false, raf = 0, t0 = 0;
-['str', 'foc'].forEach(id => { const upd = () => { $(id + 'V').textContent = $(id).value; if (ready && !playing) draw(0.5); }; $(id).oninput = upd; upd(); });
-['preset', 'dir', 'dur'].forEach(id => $(id).onchange = () => { if (ready && !playing) draw(0.5); });
-async function prepare(blob){
+['str', 'foc'].forEach(id => { const upd = () => { $(id + 'V').textContent = $(id).value; if (ready && !playing) frame(0.05); }; $(id).oninput = upd; upd(); });
+['preset', 'dir', 'dur'].forEach(id => $(id).onchange = () => { shots.forEach(s => s.custom = false); planShots(); if (ready && !playing) frame(0.05); });
+$('hook').oninput = () => { if (ready && !playing) frame(0.05); };
+$('fmt').onchange = () => { if (lastBlobs.length) addPhotos(lastBlobs); else setFormat($('fmt').value); };
+let lastBlobs = [];
+async function addPhotos(blobs){
+  lastBlobs = blobs;
   try {
+    setFormat($('fmt').value);
+    photos.forEach(p => { gl.deleteTexture(p.img); gl.deleteTexture(p.dep); });
     $('bPlay').disabled = $('bExport').disabled = true; $('dl').style.display = 'none';
-    await loadPhoto(blob);
-    const d = await makeDepth();
-    tex(0, src, W, H, false); tex(1, depthBytes, d.w, d.h, true);
-    ready = true; draw(0.5);
+    photos.length = 0; shots = [];
+    const N = Math.min(40, blobs.length);
+    for (let k = 0; k < N; k++){
+      status(`🧠 Photo ${k + 1}/${N}: reading depth…`);
+      await loadPhoto(blobs[k]);
+      const d = await makeDepth();
+      const thumb = (() => { const c = document.createElement('canvas'); c.width = 90; c.height = Math.round(90 * H / W); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .7); })();
+      photos.push({ img: tex(0, src, W, H, false), dep: tex(1, depthBytes, d.w, d.h, true), thumb });
+    }
+    planShots(); ready = true; frame(0.05);
     $('bPlay').disabled = $('bExport').disabled = false;
-    status(`✅ Ready (${sessionKind === 'webgpu' ? 'graphics card' : 'processor'}). Pick a move, press Preview, then Make the video.`);
+    status(`✅ Ready: ${photos.length} photo(s), ${shots.length} shot(s) (${sessionKind === 'webgpu' ? 'graphics card' : 'processor'}). Preview, then Make the video.`);
   } catch (e) { console.error(e); status('⚠️ ' + e.message); }
 }
-$('file').onchange = e => { const f = e.target.files[0]; if (f) prepare(f); };
-window.__motionPrepareUrl = async url => prepare(await (await fetch(url)).blob());   // used by tests
+$('file').onchange = e => { const f = [...e.target.files]; if (f.length) addPhotos(f); };
+window.__motionPrepareUrl = async (...urls) => addPhotos(await Promise.all(urls.map(async u => (await fetch(u)).blob())));   // used by tests
 $('bPlay').onclick = () => {
   if (playing) { playing = false; cancelAnimationFrame(raf); $('bPlay').textContent = '▶️ Preview'; return; }
   playing = true; $('bPlay').textContent = '⏸ Stop'; t0 = performance.now();
-  const loop = now => { if (!playing) return; const dur = +$('dur').value * 1000; const t = ((now - t0) % dur) / dur; draw(t); bar(t); raf = requestAnimationFrame(loop); };
+  const loop = now => { if (!playing) return; const dur = +$('dur').value * 1000; const u = ((now - t0) % dur) / dur; frame(u); bar(u); raf = requestAnimationFrame(loop); };
   raf = requestAnimationFrame(loop);
 };
 
@@ -274,12 +348,13 @@ async function exportMp4(){
   let err = null;
   const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { err = e; } });
   const cfgs = ['avc1.640033', 'avc1.640032', 'avc1.4d0033', 'avc1.42003e'];
+  const rate = dur > 60 ? 9_000_000 : 14_000_000;
   let ok = false;
-  for (const codec of cfgs){ const cfg = { codec, width: W, height: H, bitrate: 14_000_000, framerate: FPS, avc: { format: 'avc' } };
+  for (const codec of cfgs){ const cfg = { codec, width: W, height: H, bitrate: rate, framerate: FPS, avc: { format: 'avc' } };
     try { if ((await VideoEncoder.isConfigSupported(cfg)).supported){ enc.configure(cfg); ok = true; break; } } catch (e) {} }
   if (!ok) throw new Error('No H.264 encoder available in this browser.');
   for (let i = 0; i < frames; i++){
-    draw(i / (frames - 1));
+    frame(i / (frames - 1));
     const vf = new VideoFrame(view, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
     enc.encode(vf, { keyFrame: i % FPS === 0 }); vf.close();
     if (enc.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 0));
@@ -294,7 +369,7 @@ $('bExport').onclick = async () => {
   $('bExport').disabled = true;
   try {
     const blob = await exportMp4(); bar(1);
-    const name = `${new Date().toISOString().slice(0, 10)} motion-${$('preset').value}-${$('dur').value}s.mp4`;
+    const name = `${new Date().toISOString().slice(0, 10)} motion-${$('fmt').value}-${shots.length}shots-${$('dur').value}s.mp4`;
     const url = URL.createObjectURL(blob);
     $('dl').innerHTML = `<a href="${url}" download="${name}">💾 Save ${name}</a> · ${(blob.size / 1e6).toFixed(1)} MB`; $('dl').style.display = 'block';
     window.__lastMotion = blob;
