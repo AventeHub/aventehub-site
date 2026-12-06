@@ -53,7 +53,7 @@ body.camon #cam{opacity:.35}
   <button id="bTop">⏮</button>
   <button id="bEdit">✏️</button>
   <span id="meter"><i></i></span>
-  <div id="status">Practise once with 🎙️ Follow my words (it learns your pace), then tap ⏺ Record to film.</div>
+  <div id="status">Tap ⏺ Record and talk: the text follows your words. First time only: the voice engine downloads (40 MB).</div>
 </div>
 <div id="stage"><video id="cam" playsinline muted autoplay></video><div id="recdot" style="display:none;position:absolute;right:14px;top:10px;z-index:5;background:#d9342b;color:#fff;font:600 15px system-ui;padding:6px 10px;border-radius:14px">● REC <span id="rectime">0:00</span></div><div id="guide"></div><div id="scroller"><div id="text"></div></div></div>
 <div id="edit"><textarea id="ta"></textarea><button class="big" id="bSave">Save and back</button></div>
@@ -138,8 +138,10 @@ async function getStream(withVideo){
   if(stream && (!withVideo || stream.getVideoTracks().length)) return stream;
   if(stream) stream.getTracks().forEach(t=>t.stop());
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:withVideo?{facingMode:'user',width:{ideal:1080},height:{ideal:1920}}:false});
-  const ac=new (window.AudioContext||window.webkitAudioContext)();
-  const src=ac.createMediaStreamSource(stream); analyser=ac.createAnalyser(); analyser.fftSize=1024; src.connect(analyser);
+  if(audioCtx){try{audioCtx.close()}catch(e){}}
+  const ac=audioCtx=new (window.AudioContext||window.webkitAudioContext)(); try{ac.resume()}catch(e){}
+  const src=micSource=ac.createMediaStreamSource(stream); analyser=ac.createAnalyser(); analyser.fftSize=1024; src.connect(analyser);
+  if(localOn) attachLocal();
   if(withVideo){$('cam').srcObject=stream;document.body.classList.add('camon')}
   return stream;
 }
@@ -227,8 +229,53 @@ function onHeard(text,isFinal){
   if(isFinal){sessionWords=sessionWords.concat(H).slice(-12)}
   status.textContent='👂 '+H.slice(-7).join(' ');
 }
+
+/* ---- on-device word engine (Vosk, runs inside the page) ----
+   iPhone Safari mutes the recording when Apple's speech service listens (WebKit bug 218815),
+   so on iPhone we never use it: our own engine listens to the SAME microphone stream
+   that is being recorded. The voice model (~40 MB) downloads once and is kept on the phone. */
+let audioCtx=null, micSource=null, vosk=null, vrec=null, vproc=null, localOn=false, localLoading=null;
+const MODEL_URL='https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz';
+function loadScript(u){return new Promise((ok,no)=>{if(window.Vosk)return ok();const e=document.createElement('script');e.src=u;e.onload=ok;e.onerror=()=>no(new Error('engine download failed'));document.head.appendChild(e)})}
+async function modelURL(){
+  try{const c=await caches.open('avente-voice-v1');let r=await c.match(MODEL_URL);
+    if(!r){status.textContent='⬇️ Downloading the voice engine (40 MB, only the first time)…';const f=await fetch(MODEL_URL);if(!f.ok)throw 0;await c.put(MODEL_URL,f.clone());r=f}
+    return URL.createObjectURL(await r.blob())}catch(e){return MODEL_URL}
+}
+async function loadLocal(){
+  if(vosk) return vosk;
+  if(localLoading) return localLoading;
+  localLoading=(async()=>{
+    status.textContent='⬇️ Preparing the voice engine…';
+    await loadScript('https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js');
+    vosk=await Vosk.createModel(await modelURL());
+    return vosk;})();
+  try{return await localLoading}finally{localLoading=null}
+}
+function grammar(){const set=new Set();words.forEach(w=>{const c=w.replace(/[^a-z']/g,'');if(c)set.add(c)});return JSON.stringify([...set,'[unk]'])}
+function attachLocal(){
+  if(!vosk||!audioCtx||!micSource) return;
+  try{if(vproc){vproc.disconnect();vproc.onaudioprocess=null}}catch(e){}
+  try{if(vrec)vrec.remove()}catch(e){}
+  vrec=new vosk.KaldiRecognizer(audioCtx.sampleRate, grammar());
+  vrec.on('partialresult',m=>{if(running&&$('mode').value==='words'&&m.result&&m.result.partial)onHeard(m.result.partial,false)});
+  vrec.on('result',m=>{if(running&&$('mode').value==='words'&&m.result&&m.result.text)onHeard(m.result.text,true)});
+  vproc=audioCtx.createScriptProcessor(4096,1,1);
+  vproc.onaudioprocess=e=>{if(running&&localOn){try{vrec.acceptWaveformFloat(e.inputBuffer.getChannelData(0),audioCtx.sampleRate)}catch(_){}}};
+  const mute=audioCtx.createGain(); mute.gain.value=0;
+  micSource.connect(vproc); vproc.connect(mute); mute.connect(audioCtx.destination);
+}
+async function startLocalWords(){
+  cwords=words.map(w=>canon(w)); confirmed=pos; sessionWords=[]; lastConfirmAt=0; lastLineTop=-1; setPos(pos);
+  try{ await loadLocal(); }catch(e){ status.textContent='⚠️ Voice engine could not load ('+e.message+'). Using "Move when I talk".'; $('mode').value='pace'; vpos=pos; return; }
+  localOn=true; if(!stream) await getStream(document.body.classList.contains('camon')); attachLocal();
+  try{audioCtx.resume()}catch(e){}
+  status.textContent='🎙️ Listening (on this phone): start reading';
+}
+
 let watchdog=null;
 function startWords(){
+  if(isIOS||!SR||/engine=local/.test(location.search)){startLocalWords();return}
   if(!SR){status.textContent='This browser has no word-follow. Using "Move when I talk".';$('mode').value='pace';return}
   cwords=words.map(w=>canon(w)); confirmed=pos; lastLineTop=-1; setPos(pos); sessionWords=[]; lastConfirmAt=0;
   const make=()=>{
@@ -255,7 +302,7 @@ async function start(){
   running=true; $('bGo').textContent='Pause'; $('bGo').classList.add('on'); last=0;
   if(mode==='pace'){vpos=pos;lastLineTop=-1;setPos(pos)} if(mode==='words') startWords(); else status.textContent= mode==='pace'?'🗣️ Talk: the text moves while you speak, stops when you stop':'▶️ Steady scroll';
 }
-function stop(){running=false;clearInterval(watchdog);$('bGo').textContent='Start';$('bGo').classList.remove('on');if(rec)try{rec.onend=null;rec.stop()}catch(e){}status.textContent='Paused';scroller.style.transition=''}
+function stop(){running=false;localOn=false;clearInterval(watchdog);$('bGo').textContent='Start';$('bGo').classList.remove('on');if(rec)try{rec.onend=null;rec.stop()}catch(e){}status.textContent='Paused';scroller.style.transition=''}
 $('bGo').onclick=()=>running?stop():start();
 $('mode').onchange=()=>{if(running){stop();start()}};
 $('bCam').onclick=async()=>{
@@ -296,12 +343,10 @@ $('bRec').onclick=async()=>{
   if(!window.MediaRecorder){status.textContent='⚠️ This browser cannot record. Update iOS / use Safari.';return}
   try{ await getStream(true); document.body.classList.add('camon'); $('bCam').classList.add('on'); }
   catch(e){status.textContent='⚠️ Camera/Microphone not allowed. Safari: aA → Website Settings → Camera + Microphone → Allow.';return}
-  if(isIOS && $('mode').value==='words'){ if(running) stop(); $('mode').value='pace'; }
   stream.getAudioTracks().forEach(t=>t.enabled=true);
   guardTracks();
   try{ newRecorder(); }catch(e){status.textContent='⚠️ Could not start recording: '+e.message;return}
   if(!running) start();
-  if(isIOS) status.textContent='● Recording · the text moves at YOUR pace while you talk (iPhone cannot follow words and record sound together)';
   setTimeout(()=>{ if(recorder&&recorder.state==='recording'&&!chunks.length&&Date.now()-recStart>2500) status.textContent='⚠️ Recording has no data yet: tap ⏹ then ⏺ again'; },3000);
 };
 $('bShare').onclick=async()=>{
