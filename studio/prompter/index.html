@@ -107,7 +107,7 @@ const $=id=>document.getElementById(id);
 const textEl=$('text'), scroller=$('scroller'), status=$('status'), stage=$('stage');
 const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-$('mode').value = isIOS ? 'pace' : (SR ? 'words' : 'pace');
+$('mode').value = SR ? 'words' : 'pace';
 let script=DEFAULT; try{script=localStorage.getItem('maxScript')||DEFAULT}catch(e){}
 let words=[],spans=[],pos=0,offset=0,running=false,raf=null,rec=null,stream=null,analyser=null,recorder=null,chunks=[],lastBlob=null,heardCount=0,talking=0;
 
@@ -161,28 +161,83 @@ function loop(t){
   raf=requestAnimationFrame(loop);
 }
 
-/* ---- word follow (Chrome/desktop; iOS restarts itself) ---- */
-function match(heard,isNew){
-  const h=heard.split(/\s+/).map(norm).filter(Boolean).slice(-6); if(!h.length) return;
-  let best=-1,bestScore=0; const from=Math.max(0,pos-8),to=Math.min(words.length,pos+60);
-  for(let i=from;i<to;i++){let sc=0,j=i;for(let k=0;k<h.length;k++){for(let d=0;d<3&&j+d<words.length;d++){if(words[j+d]===h[k]||(h[k].length>3&&words[j+d].startsWith(h[k].slice(0,4)))){sc++;j=j+d+1;break}}}
-    if(sc>bestScore){bestScore=sc;best=j}}
-  if(best>pos && bestScore>=(h.length>=3?2:1)) pos=Math.min(best,words.length);
-  else if(isNew>0) pos=Math.min(pos+isNew,words.length);
-  paint(); scroller.style.transition=''; follow();
+/* ---- word follow v2: moves with the words you actually say ----
+   Each recognised word is matched to the script near where you are (local alignment,
+   fuzzy spelling, small words weigh less). The text only moves to words you have said,
+   so it can no longer run ahead; it catches up the moment a phrase is recognised.
+   iPhone Safari stops listening after each phrase: it is restarted at once, and a
+   watchdog restarts it if it goes silent while you are still talking. */
+const STOP=new Set("a an the and or but of to in on at for with is it its its i im you your we our this that so be are was as by from up do if my me us not no yes".split(' '));
+const NUM={'0':'zero','1':'one','2':'two','3':'three','4':'four','5':'five','6':'six','7':'seven','8':'eight','9':'nine','10':'ten','20':'twenty','25':'twentyfive','50':'fifty','100':'hundred'};
+const canon=w=>{w=norm(w).replace(/'s$/,'').replace(/'/g,'');return NUM[w]||w};
+let cwords=[];                     // canonical script words
+function lev(a,b){if(a===b)return 0;if(Math.abs(a.length-b.length)>2)return 9;const m=a.length,n=b.length;let p=[...Array(n+1).keys()];for(let i=1;i<=m;i++){let c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
+function sim(h,w){if(h===w)return 1;if(h.length>=4&&w.length>=4){if(h.slice(0,4)===w.slice(0,4))return .8;const d=lev(h,w);if(d<=1)return .8;if(d===2&&w.length>=7)return .6}
+  if((h+'s')===w||(w+'s')===h)return .9;return 0}
+const weight=w=>STOP.has(w)?0.35:(w.length<=3?0.7:1);
+let confirmed=0, lastHeardAt=0, rate=2.4, lastConfirmAt=0, sessionWords=[];
+function align(heard){
+  // heard: last ~10 canonical words. Find end position in script (forward window) with best weighted score.
+  const H=heard.slice(-10); if(!H.length) return null;
+  const from=Math.max(0,confirmed-6), to=Math.min(cwords.length,confirmed+40);
+  let best=null;
+  for(let end=from+1; end<=to; end++){
+    // walk backwards through heard words and script words (allow skips on both sides)
+    let i=H.length-1, j=end-1, score=0, matched=0, contentMatched=0, gaps=0;
+    while(i>=0 && j>=from && gaps<=4){
+      const s1=sim(H[i],cwords[j]);
+      if(s1>0){const w=weight(cwords[j]);score+=s1*w;matched++;if(w===1)contentMatched++;i--;j--;continue}
+      // try skipping one script word (you skipped a word) or one heard word (recogniser added one)
+      const sk1=j-1>=from?sim(H[i],cwords[j-1]):0, sk2=i-1>=0?sim(H[i-1],cwords[j]):0;
+      if(sk1>=sk2&&sk1>0){j--;gaps++;continue} if(sk2>0){i--;gaps++;continue}
+      i--;j--;gaps++;
+    }
+    if(!matched) continue;
+    // last heard word must match at (or just before) the end position
+    if(sim(H[H.length-1],cwords[end-1])===0 && sim(H[H.length-1],cwords[Math.max(0,end-2)])===0) continue;
+    const dist=Math.abs(end-confirmed); const s=score - dist*0.015 - gaps*0.25;
+    if(!best||s>best.s) best={end,s,matched,contentMatched};
+  }
+  if(!best) return null;
+  const strong = best.contentMatched>=2 || (best.contentMatched>=1 && best.matched>=3);
+  const jump = best.end-confirmed;
+  if(jump>12 && best.contentMatched<3) return null;        // big jumps need clear proof
+  if(jump<0 && !(best.contentMatched>=3)) return null;       // only go back if you clearly repeat a line
+  if(!strong && !(jump>=0 && jump<=3)) return null;          // weak match: only small steps
+  return best.end;
 }
+function setPos(p,smooth){pos=Math.max(0,Math.min(p,words.length));paint();scroller.style.transition=smooth?'transform .25s ease-out':'';follow()}
+function onHeard(text,isFinal){
+  const H=text.split(/\s+/).map(canon).filter(Boolean);
+  if(!H.length) return;
+  const now=performance.now(); lastHeardAt=now;
+  const end=align(sessionWords.concat(H));
+  if(end!==null && end!==confirmed){
+    if(end>confirmed && lastConfirmAt){const dt=(now-lastConfirmAt)/1000; if(dt>0.3&&dt<6) rate=rate*0.8+Math.min(5,Math.max(1,(end-confirmed)/dt))*0.2}
+    confirmed=end; lastConfirmAt=now; setPos(confirmed,true);
+  }
+  if(isFinal){sessionWords=sessionWords.concat(H).slice(-12)}
+  status.textContent='👂 '+H.slice(-7).join(' ');
+}
+let watchdog=null;
 function startWords(){
   if(!SR){status.textContent='This browser has no word-follow. Using "Move when I talk".';$('mode').value='pace';return}
-  rec=new SR(); rec.lang='en-US'; rec.continuous=!isIOS; rec.interimResults=true;
-  rec.onresult=e=>{let t='';for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript+' ';
-    const n=t.trim().split(/\s+/).length, isNew=Math.max(0,n-heardCount); heardCount=n;
-    if(e.results[e.results.length-1].isFinal) heardCount=0;
-    status.textContent='👂 '+t.trim().split(/\s+/).slice(-7).join(' '); match(t,Math.min(isNew,3));};
-  rec.onerror=e=>{const m={'not-allowed':'Microphone blocked: allow it for this site','no-speech':'No speech heard','audio-capture':'No microphone found','network':'Word-follow needs internet'};status.textContent='⚠️ '+(m[e.error]||e.error)};
-  rec.onend=()=>{heardCount=0;if(running&&$('mode').value==='words')setTimeout(()=>{try{rec.start()}catch(e){}},120)}; // iOS stops after each phrase: restart
-  try{rec.start();status.textContent='🎙️ Listening: start talking'}catch(e){status.textContent='Could not start word-follow'}
+  cwords=words.map(w=>canon(w)); confirmed=pos; sessionWords=[]; lastConfirmAt=0;
+  const make=()=>{
+    rec=new SR(); rec.lang='en-US'; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
+    rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];onHeard(r[0].transcript,r.isFinal)}};
+    rec.onerror=e=>{if(e.error==='no-speech'||e.error==='aborted')return;const m={'not-allowed':'Microphone blocked: allow it for this site','audio-capture':'No microphone found','network':'Word-follow needs internet'};status.textContent='⚠️ '+(m[e.error]||e.error)};
+    rec.onend=()=>{if(running&&$('mode').value==='words'){try{rec.start()}catch(_){setTimeout(()=>{try{make();rec.start()}catch(e){}},150)}}};
+  };
+  make();
+  try{rec.start();status.textContent='🎙️ Listening: start reading'}catch(e){status.textContent='Could not start word-follow'}
+  clearInterval(watchdog);
+  watchdog=setInterval(()=>{ // iPhone sometimes stops sending words: restart if you are talking but nothing arrives
+    if(!running||$('mode').value!=='words')return;
+    const talkingNow=level()>Math.max(0.02,noise*3);
+    if(talkingNow && performance.now()-lastHeardAt>2500){try{rec.onend=null;rec.abort()}catch(e){} make(); try{rec.start()}catch(e){} lastHeardAt=performance.now()}
+  },1000);
 }
-
 /* ---- start / stop ---- */
 async function start(){
   const mode=$('mode').value;
@@ -192,7 +247,7 @@ async function start(){
   running=true; $('bGo').textContent='Pause'; $('bGo').classList.add('on'); last=0;
   if(mode==='words') startWords(); else status.textContent= mode==='pace'?'🗣️ Talk: the text moves while you speak, stops when you stop':'▶️ Steady scroll';
 }
-function stop(){running=false;$('bGo').textContent='Start';$('bGo').classList.remove('on');if(rec)try{rec.onend=null;rec.stop()}catch(e){}status.textContent='Paused';scroller.style.transition=''}
+function stop(){running=false;clearInterval(watchdog);$('bGo').textContent='Start';$('bGo').classList.remove('on');if(rec)try{rec.onend=null;rec.stop()}catch(e){}status.textContent='Paused';scroller.style.transition=''}
 $('bGo').onclick=()=>running?stop():start();
 $('mode').onchange=()=>{if(running){stop();start()}};
 $('bCam').onclick=async()=>{
