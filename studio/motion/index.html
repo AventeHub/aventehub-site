@@ -295,7 +295,7 @@ function frame(u){   // u = 0..1 over the whole reel
   if (hook && T < 2.6){                                       // on-screen hook, top third (DNA 22d)
     const a = T < 0.15 ? T / 0.15 : (T > 2.2 ? Math.max(0, (2.6 - T) / 0.4) : 1);
     out.save(); out.globalAlpha = a; out.textAlign = 'center'; out.textBaseline = 'middle';
-    out.font = `600 ${Math.round(Math.min(W, H) * 0.068)}px Georgia, "Times New Roman", serif`; out.shadowColor = 'rgba(0,0,0,.75)'; out.shadowBlur = 18;
+    out.font = `600 ${Math.round(Math.min(W, H) * 0.068)}px Georgia, "Times New Roman", serif`; out.fillStyle = '#f6efe4'; out.shadowColor = 'rgba(0,0,0,.75)'; out.shadowBlur = 18;
     const words = hook.split(/\s+/), lines = []; let line = '';
     words.forEach(w => { const tryL = line ? line + ' ' + w : w; if (out.measureText(tryL).width > W * 0.84 && line){ lines.push(line); line = w } else line = tryL });
     if (line) lines.push(line);
