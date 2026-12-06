@@ -1,0 +1,32 @@
+name: motion-engine
+# One-off: copy the open-source parts of Photo -> Motion into our own site (DNA 9b).
+# onnxruntime-web 1.22.0 (MIT), mp4-muxer 5.2.2 (MIT), Depth Anything V2 Small ONNX (Apache-2.0).
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download
+        run: |
+          set -e
+          E=studio/motion/engine; mkdir -p $E/models
+          npm pack onnxruntime-web@1.22.0 >/dev/null && tar xzf onnxruntime-web-1.22.0.tgz
+          cp package/dist/ort.all.min.mjs package/dist/ort-wasm-simd-threaded.jsep.mjs package/dist/ort-wasm-simd-threaded.jsep.wasm package/LICENSE $E/ 2>/dev/null || cp package/dist/ort.all.min.mjs package/dist/ort-wasm-simd-threaded.jsep.mjs package/dist/ort-wasm-simd-threaded.jsep.wasm $E/
+          [ -f $E/LICENSE ] && mv $E/LICENSE $E/LICENSE-onnxruntime-web.txt || true
+          rm -rf package onnxruntime-web-1.22.0.tgz
+          npm pack mp4-muxer@5.2.2 >/dev/null && tar xzf mp4-muxer-5.2.2.tgz && cp package/build/mp4-muxer.mjs $E/ && (cp package/LICENSE $E/LICENSE-mp4-muxer.txt || true) && rm -rf package mp4-muxer-5.2.2.tgz
+          H=https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main
+          curl -sSfL -o $E/models/depth-small-fp16.onnx $H/onnx/model_fp16.onnx
+          curl -sSfL -o $E/models/depth-small-q8.onnx $H/onnx/model_quantized.onnx
+          curl -sSfL -o $E/models/config.json $H/config.json
+          curl -sSfL -o $E/models/preprocessor_config.json $H/preprocessor_config.json
+          ls -laR $E
+      - name: Commit
+        run: |
+          git config user.name "avente-bot"; git config user.email "bot@aventehub.com"
+          git add studio/motion/engine
+          git commit -m "Self-host the Photo -> Motion engine (onnxruntime-web MIT, mp4-muxer MIT, Depth Anything V2 Small Apache-2.0)" || echo nothing
+          git push
