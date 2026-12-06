@@ -53,7 +53,7 @@ body.camon #cam{opacity:.35}
   <button id="bTop">⏮</button>
   <button id="bEdit">✏️</button>
   <span id="meter"><i></i></span>
-  <div id="status">Tap ⏺ Record to film (camera + text). Start = practice without recording.</div>
+  <div id="status">Practise once with 🎙️ Follow my words (it learns your pace), then tap ⏺ Record to film.</div>
 </div>
 <div id="stage"><video id="cam" playsinline muted autoplay></video><div id="recdot" style="display:none;position:absolute;right:14px;top:10px;z-index:5;background:#d9342b;color:#fff;font:600 15px system-ui;padding:6px 10px;border-radius:14px">● REC <span id="rectime">0:00</span></div><div id="guide"></div><div id="scroller"><div id="text"></div></div></div>
 <div id="edit"><textarea id="ta"></textarea><button class="big" id="bSave">Save and back</button></div>
@@ -157,9 +157,9 @@ function loop(t){
     if(lv<noise*1.5) noise=noise*0.995+lv*0.005;          // learn the room noise
     const speaking = lv > Math.max(0.02, noise*3);
     talking = speaking ? Math.min(talking+dt,1) : Math.max(talking-dt*2,0);
-    if(talking>0.13){ scroller.style.transition='none'; move(offset+dt*sp); posFromOffset(); }
+    if(talking>0.13){ vpos=Math.min(words.length,vpos+dt*myRate()); setPos(Math.floor(vpos)); }
   }
-  if(running && mode==='words' && glideTarget!==null){            // calm glide up to the next line
+  if(running && (mode==='words'||mode==='pace') && glideTarget!==null){            // calm glide up to the next line
     scroller.style.transition='none';
     const d=glideTarget-offset; if(Math.abs(d)<0.5){move(glideTarget);glideTarget=null}else move(offset+d*Math.min(1,dt*4));
   }
@@ -211,7 +211,8 @@ function align(heard){
   if(!strong && !(jump>=0 && jump<=3)) return null;          // weak match: only small steps
   return best.end;
 }
-let glideTarget=null, lastLineTop=-1;
+let glideTarget=null, lastLineTop=-1, vpos=0;
+function myRate(){let r=0;try{r=+localStorage.getItem('maxRate')||0}catch(e){}return r||2.3}   // words per second, learned while you practise
 function setPos(p){pos=Math.max(0,Math.min(p,words.length));const lt=lineTop(pos);
   if(lt!==lastLineTop){lastLineTop=lt;paint();glideTarget=Math.max(0,lt-textEl.offsetTop)}}   // only when a line is finished
 function onHeard(text,isFinal){
@@ -220,7 +221,7 @@ function onHeard(text,isFinal){
   const now=performance.now(); lastHeardAt=now;
   const end=align(sessionWords.concat(H));
   if(end!==null && end!==confirmed){
-    if(end>confirmed && lastConfirmAt){const dt=(now-lastConfirmAt)/1000; if(dt>0.3&&dt<6) rate=rate*0.8+Math.min(5,Math.max(1,(end-confirmed)/dt))*0.2}
+    if(end>confirmed && lastConfirmAt){const dt=(now-lastConfirmAt)/1000; if(dt>0.3&&dt<6) rate=rate*0.8+Math.min(5,Math.max(1,(end-confirmed)/dt))*0.2;try{localStorage.setItem('maxRate',rate.toFixed(2))}catch(e){}}
     confirmed=end; lastConfirmAt=now; setPos(confirmed);
   }
   if(isFinal){sessionWords=sessionWords.concat(H).slice(-12)}
@@ -252,7 +253,7 @@ async function start(){
     if(mode!=='auto' || document.body.classList.contains('camon')) await getStream(document.body.classList.contains('camon'));
   }catch(e){status.textContent='⚠️ Microphone/camera not allowed. In Safari: aA → Website Settings → Allow.';return}
   running=true; $('bGo').textContent='Pause'; $('bGo').classList.add('on'); last=0;
-  if(mode==='words') startWords(); else status.textContent= mode==='pace'?'🗣️ Talk: the text moves while you speak, stops when you stop':'▶️ Steady scroll';
+  if(mode==='pace'){vpos=pos;lastLineTop=-1;setPos(pos)} if(mode==='words') startWords(); else status.textContent= mode==='pace'?'🗣️ Talk: the text moves while you speak, stops when you stop':'▶️ Steady scroll';
 }
 function stop(){running=false;clearInterval(watchdog);$('bGo').textContent='Start';$('bGo').classList.remove('on');if(rec)try{rec.onend=null;rec.stop()}catch(e){}status.textContent='Paused';scroller.style.transition=''}
 $('bGo').onclick=()=>running?stop():start();
@@ -295,9 +296,12 @@ $('bRec').onclick=async()=>{
   if(!window.MediaRecorder){status.textContent='⚠️ This browser cannot record. Update iOS / use Safari.';return}
   try{ await getStream(true); document.body.classList.add('camon'); $('bCam').classList.add('on'); }
   catch(e){status.textContent='⚠️ Camera/Microphone not allowed. Safari: aA → Website Settings → Camera + Microphone → Allow.';return}
+  if(isIOS && $('mode').value==='words'){ if(running) stop(); $('mode').value='pace'; }
+  stream.getAudioTracks().forEach(t=>t.enabled=true);
   guardTracks();
   try{ newRecorder(); }catch(e){status.textContent='⚠️ Could not start recording: '+e.message;return}
   if(!running) start();
+  if(isIOS) status.textContent='● Recording · the text moves at YOUR pace while you talk (iPhone cannot follow words and record sound together)';
   setTimeout(()=>{ if(recorder&&recorder.state==='recording'&&!chunks.length&&Date.now()-recStart>2500) status.textContent='⚠️ Recording has no data yet: tap ⏹ then ⏺ again'; },3000);
 };
 $('bShare').onclick=async()=>{
