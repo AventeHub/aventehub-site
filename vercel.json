@@ -24,7 +24,7 @@
    ]
   },
   {
-   "source": "/tools/prompter/(.*)",
+   "source": "/prompter/(.*)",
    "headers": [
     {
      "key": "Permissions-Policy",
@@ -37,7 +37,7 @@
    ]
   },
   {
-   "source": "/tools/prompter",
+   "source": "/prompter",
    "headers": [
     {
      "key": "Permissions-Policy",
