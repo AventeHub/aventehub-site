@@ -54,6 +54,7 @@ button:disabled{opacity:.45;cursor:default}
   <label>Length</label>
   <select id="dur"><option value="6">6 s · single move</option><option value="10">10 s · 3 shots</option><option value="12" selected>12 s · 4 shots</option><option value="15">15 s · 5 shots</option><option value="30">30 s · 10 shots</option><option value="60">1 min · 20 shots</option><option value="120">2 min · 40 shots</option><option value="180">3 min · 60 shots</option></select>
   <label>Hook text on screen (first 2.5 s, ≤ 6 words)</label>
+  <label style="display:block;margin:6px 0"><input id="lightsOpen" type="checkbox" checked> Walkthrough opens with the lights coming on (hook text after)</label>
   <input id="hook" type="text" maxlength="48" placeholder="Is track lighting worth it?" style="width:100%;background:#0f0f12;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px">
   <label>Shots</label>
   <div id="shots" class="small">Add photos to see the shot list.</div>
@@ -237,9 +238,10 @@ function cam(preset, t, s, dir, tx = 0.5, ty = 0.5){
   const e = ease(t), k = s;                                   // k = depth strength 0.02..0.14
   let sx = 0, sy = 0, dolly = 0, light = 1, travel = 0, cx = 0.5, cy = 0.5;
   if (preset === 'walk'){                                     // a real walk: steady forward travel with a light step rhythm
-    const w = t * 0.35 + e * 0.65;                            // keeps moving, no long stop
-    travel = 0.85 * w; cx = 0.5 + (tx - 0.5) * Math.min(1, w * 1.1); cy = 0.5 + (ty - 0.5) * Math.min(1, w * 1.1);
-    dolly = 1.6 * k * w; sy = 0.0035 * Math.sin(t * Math.PI * 6) * (1 - t * 0.5);
+    const w = t * 0.8 + e * 0.2;                              // near-constant speed: never slows to a stop
+    travel = 0.42 * w;                                        // ~30% push-in every 3 s (Adrian QC Dec 6)
+    cx = 0.5 + (tx - 0.5) * w; cy = 0.5 + (ty - 0.5) * w;     // always straight ahead, toward the target
+    dolly = 2.4 * k * w;                                      // parallax: the foreground moves faster than the back
   }
   if (preset === 'walkin' || preset === 'lights'){ dolly = 0.55 * k * 4 * e * dir; sy = -0.15 * k * e; }
   if (preset === 'glide'){ sx = k * (2 * e - 1) * dir; dolly = 0.6 * k; }
@@ -257,7 +259,7 @@ let shots = [];         // {photo, preset, dir}
 const VARIETY = ['glide', 'orbit', 'reveal', 'crane', 'walkin', 'lights'];
 const WALKMODE = () => $('preset').value === 'walk';
 function planShots(){
-  const dur = +$('dur').value, n = dur <= 6 ? 1 : Math.round(dur / 3);
+  const dur = +$('dur').value, n = $('preset').value === 'walk' && photos.length > 1 ? photos.length : (dur <= 6 ? 1 : Math.round(dur / 3));
   const first = $('preset').value, d0 = +$('dir').value;
   const keep = shots; shots = [];
   for (let i = 0; i < n; i++){
@@ -265,7 +267,7 @@ function planShots(){
     let preset = i === 0 || first === 'walk' ? first : VARIETY[(VARIETY.indexOf(first) + i) % VARIETY.length];
     if (i > 0 && first !== 'walk' && preset === shots[i - 1].preset) preset = VARIETY[(VARIETY.indexOf(preset) + 1) % VARIETY.length];
     const dir = i % 2 ? -d0 : d0;
-    shots.push(keep[i] && keep[i].custom ? keep[i] : { photo, preset, dir, tx: (keep[i] && keep[i].tx) || 0.5, ty: (keep[i] && keep[i].ty) || 0.55 });
+    shots.push(keep[i] && keep[i].custom ? keep[i] : { open: i === 0 && first === 'walk', photo, preset, dir, tx: (keep[i] && keep[i].tx) || 0.5, ty: (keep[i] && keep[i].ty) || 0.55 });
   }
   renderShotList();
 }
@@ -292,26 +294,48 @@ function drawShot(sh, t, push = 0){
   if (push){ c.zoom *= 1 + push; const m = 0.5 / c.zoom; c.cx = Math.min(1 - m, Math.max(m, c.cx + ((sh.tx ?? .5) - c.cx) * push)); c.cy = Math.min(1 - m, Math.max(m, c.cy + ((sh.ty ?? .55) - c.cy) * push)); }
   gl.viewport(0, 0, W, H);
   gl.uniform2f(U.shift, c.sx, c.sy); gl.uniform1f(U.dolly, c.dolly); gl.uniform1f(U.zoom, c.zoom); gl.uniform2f(U.center, c.cx, c.cy);
-  gl.uniform1f(U.focus, f); gl.uniform1f(U.light, c.light); gl.uniform1f(U.lightsMode, sh.preset === 'lights' ? 1 : 0);
+  const opening = sh.open && $('lightsOpen').checked;
+  if (opening) c.light = Math.min(1, Math.max(0, (t * len0() - 0.15) / 0.6));   // lights come on in the first second
+  gl.uniform1f(U.focus, f); gl.uniform1f(U.light, c.light); gl.uniform1f(U.lightsMode, sh.preset === 'lights' || opening ? 1 : 0);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 const FADE = 0.35;   // seconds of soft dissolve between shots
-const PUSH = 0.55;   // walkthrough: seconds of push-through into the next space
+const PUSH = 0.30;   // walkthrough: fast push into the target (door, glass), then a clean cut
+const ARRIVE = 0.30; // walkthrough: the next room arrives with the same forward speed
+const len0 = () => +$('dur').value / Math.max(1, shots.length);
+function whip(amount, tx, ty){   // short zoom motion-blur toward the target: bright, not a dark dissolve
+  if (amount <= 0.002) return;
+  const px = tx * W, py = ty * H;
+  out.save();
+  for (let j = 1; j <= 4; j++){
+    const sc = 1 + amount * j / 4;
+    out.globalAlpha = 0.22;
+    out.setTransform(sc, 0, 0, sc, px * (1 - sc), py * (1 - sc));
+    out.drawImage(out.canvas, 0, 0);
+  }
+  out.restore();
+}
 function frame(u){   // u = 0..1 over the whole reel
   const dur = +$('dur').value, T = u * dur, n = shots.length, len = dur / n;
   const i = Math.min(n - 1, Math.floor(T / len)), lt = (T - i * len) / len;
-  const walk = shots[i].preset === 'walk' && i < n - 1, F = walk ? PUSH : FADE;
-  const into = T - (i + 1) * len + F;                         // overlap with the next shot
-  const pr = i < n - 1 && into > 0 ? Math.min(1, into / F) : 0;
-  drawShot(shots[i], lt, walk ? pr * pr * 1.6 : 0); out.globalAlpha = 1; out.drawImage(glc, 0, 0);
-  if (pr > 0){
-    // walkthrough: the next space comes in already moving forward (feels like stepping through the door)
-    drawShot(shots[i + 1], walk ? -0.08 * (1 - pr) : 0);
-    out.globalAlpha = walk ? Math.min(1, Math.pow(pr, 1.4) * 1.15) : pr; out.drawImage(glc, 0, 0); out.globalAlpha = 1;
+  const sh = shots[i];
+  if (sh.preset === 'walk'){
+    // walkthrough: push hard into the target over the last 0.3 s, whip-blur, clean cut; the next room arrives still moving
+    const toEnd = (i + 1) * len - T, sinceStart = T - i * len;
+    const pr = i < n - 1 && toEnd < PUSH ? 1 - toEnd / PUSH : 0;
+    const ar = i > 0 && shots[i - 1].preset === 'walk' && sinceStart < ARRIVE ? 1 - sinceStart / ARRIVE : 0;
+    drawShot(sh, lt, pr * pr * 1.3 - 0.10 * ar * ar); out.globalAlpha = 1; out.drawImage(glc, 0, 0);
+    whip(0.09 * pr * pr + 0.05 * ar * ar, pr ? (sh.tx ?? .5) : .5, pr ? (sh.ty ?? .55) : .55);
+  } else {
+    const into = T - (i + 1) * len + FADE;                    // overlap with the next shot
+    const pr = i < n - 1 && into > 0 ? Math.min(1, into / FADE) : 0;
+    drawShot(sh, lt); out.globalAlpha = 1; out.drawImage(glc, 0, 0);
+    if (pr > 0){ drawShot(shots[i + 1], 0); out.globalAlpha = pr; out.drawImage(glc, 0, 0); out.globalAlpha = 1; }
   }
   const hook = $('hook').value.trim();
-  if (hook && T < 2.6){                                       // on-screen hook, top third (DNA 22d)
-    const a = T < 0.15 ? T / 0.15 : (T > 2.2 ? Math.max(0, (2.6 - T) / 0.4) : 1);
+  const h0 = shots[0] && shots[0].open && $('lightsOpen').checked ? 0.8 : 0, h1 = h0 + 2.6;   // after the lights come on
+  if (hook && T >= h0 && T < h1){                             // on-screen hook, top third (DNA 22d)
+    const a = T < h0 + 0.2 ? (T - h0) / 0.2 : (T > h1 - 0.4 ? Math.max(0, (h1 - T) / 0.4) : 1);
     out.save(); out.globalAlpha = a; out.textAlign = 'center'; out.textBaseline = 'middle';
     out.font = `600 ${Math.round(Math.min(W, H) * 0.068)}px Georgia, "Times New Roman", serif`; out.fillStyle = '#f6efe4'; out.shadowColor = 'rgba(0,0,0,.75)'; out.shadowBlur = 18;
     const words = hook.split(/\s+/), lines = []; let line = '';
@@ -326,6 +350,7 @@ function frame(u){   // u = 0..1 over the whole reel
 let ready = false, playing = false, raf = 0, t0 = 0;
 ['str', 'foc'].forEach(id => { const upd = () => { $(id + 'V').textContent = $(id).value; if (ready && !playing) frame(0.05); }; $(id).oninput = upd; upd(); });
 ['preset', 'dir', 'dur'].forEach(id => $(id).onchange = () => { shots.forEach(s => s.custom = false); planShots(); if (ready && !playing) frame(0.05); });
+$('lightsOpen').onchange = () => { if (ready && !playing) frame(0.03); };
 $('hook').oninput = () => { if (ready && !playing) frame(0.05); };
 $('fmt').onchange = () => { if (lastBlobs.length) addPhotos(lastBlobs); else setFormat($('fmt').value); };
 let lastBlobs = [];
