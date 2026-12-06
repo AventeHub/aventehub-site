@@ -24,7 +24,7 @@
    ]
   },
   {
-   "source": "/prompter/(.*)",
+   "source": "/studio/(.*)",
    "headers": [
     {
      "key": "Permissions-Policy",
@@ -37,7 +37,7 @@
    ]
   },
   {
-   "source": "/prompter",
+   "source": "/studio",
    "headers": [
     {
      "key": "Permissions-Policy",
@@ -123,6 +123,23 @@
   {
    "source": "/:dir/m/:file*",
    "destination": "https://cdn.jsdelivr.net/gh/AventeHub/aventehub-site@main/:dir/m/:file*"
+  }
+ ],
+ "redirects": [
+  {
+   "source": "/prompter",
+   "destination": "/studio/prompter/",
+   "permanent": false
+  },
+  {
+   "source": "/prompter/(.*)",
+   "destination": "/studio/prompter/",
+   "permanent": false
+  },
+  {
+   "source": "/tools/prompter/(.*)",
+   "destination": "/studio/prompter/",
+   "permanent": false
   }
  ]
 }
