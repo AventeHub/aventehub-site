@@ -46,16 +46,16 @@ body.camon #cam{opacity:.35}
   </select>
   <button id="bGo">Start</button>
   <button id="bCam">📷 Camera</button>
-  <button id="bRec" class="rec" disabled>⏺ Record</button>
+  <button id="bRec" class="rec">⏺ Record</button>
   <label>Speed <input id="speed" type="range" min="10" max="140" value="45"></label>
   <label>Size <input id="size" type="range" min="26" max="110" value="44"></label>
   <button id="bMirror">↔️</button>
   <button id="bTop">⏮</button>
   <button id="bEdit">✏️</button>
   <span id="meter"><i></i></span>
-  <div id="status">Ready. Pick a mode, then Start.</div>
+  <div id="status">Tap ⏺ Record to film (camera + text). Start = practice without recording.</div>
 </div>
-<div id="stage"><video id="cam" playsinline muted autoplay></video><div id="guide"></div><div id="scroller"><div id="text"></div></div></div>
+<div id="stage"><video id="cam" playsinline muted autoplay></video><div id="recdot" style="display:none;position:absolute;right:14px;top:10px;z-index:5;background:#d9342b;color:#fff;font:600 15px system-ui;padding:6px 10px;border-radius:14px">● REC <span id="rectime">0:00</span></div><div id="guide"></div><div id="scroller"><div id="text"></div></div></div>
 <div id="edit"><textarea id="ta"></textarea><button class="big" id="bSave">Save and back</button></div>
 <div id="done"><video id="playback" playsinline controls></video><p>Your take is ready.</p><button class="big" id="bShare">💾 Save / Share</button> <button class="big" id="bClose">Back</button></div>
 
@@ -140,7 +140,7 @@ async function getStream(withVideo){
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:withVideo?{facingMode:'user',width:{ideal:1080},height:{ideal:1920}}:false});
   const ac=new (window.AudioContext||window.webkitAudioContext)();
   const src=ac.createMediaStreamSource(stream); analyser=ac.createAnalyser(); analyser.fftSize=1024; src.connect(analyser);
-  if(withVideo){$('cam').srcObject=stream;document.body.classList.add('camon');$('bRec').disabled=false}
+  if(withVideo){$('cam').srcObject=stream;document.body.classList.add('camon')}
   return stream;
 }
 const buf=new Float32Array(1024);
@@ -258,17 +258,47 @@ function stop(){running=false;clearInterval(watchdog);$('bGo').textContent='Star
 $('bGo').onclick=()=>running?stop():start();
 $('mode').onchange=()=>{if(running){stop();start()}};
 $('bCam').onclick=async()=>{
-  if(document.body.classList.contains('camon')){document.body.classList.remove('camon');$('bRec').disabled=true;$('bCam').classList.remove('on');return}
+  if(document.body.classList.contains('camon')){if(recorder&&recorder.state==='recording')return;document.body.classList.remove('camon');$('bCam').classList.remove('on');return}
   try{await getStream(true);$('bCam').classList.add('on');status.textContent='📷 Camera on: text stays near the lens'}catch(e){status.textContent='⚠️ Camera not allowed'}
 };
-$('bRec').onclick=()=>{
-  if(recorder&&recorder.state==='recording'){recorder.stop();return}
-  if(!stream||!window.MediaRecorder){status.textContent='Recording not supported here';return}
-  const type=['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||'';
+let recStart=0, recTimer=null;
+function recUI(on){$('recdot').style.display=on?'block':'none';$('bRec').classList.toggle('on',on);$('bRec').textContent=on?'⏹ Stop':'⏺ Record';
+  clearInterval(recTimer); if(on){recStart=Date.now();recTimer=setInterval(()=>{const t=Math.floor((Date.now()-recStart)/1000);$('rectime').textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0')},500)}}
+function newRecorder(){
+  const type=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||'';
   chunks=[]; recorder=new MediaRecorder(stream,type?{mimeType:type,videoBitsPerSecond:6000000}:undefined);
-  recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-  recorder.onstop=()=>{lastBlob=new Blob(chunks,{type:recorder.mimeType||'video/mp4'});$('playback').src=URL.createObjectURL(lastBlob);$('done').style.display='block';$('bRec').classList.remove('on');$('bRec').textContent='⏺ Record';stop()};
-  recorder.start(1000); $('bRec').classList.add('on'); $('bRec').textContent='⏹ Stop'; if(!running) start();
+  recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  recorder.onerror=e=>{status.textContent='⚠️ Recording error: '+((e.error&&e.error.name)||'unknown')};
+  recorder.onstop=()=>{recUI(false);
+    if(!chunks.length){status.textContent='⚠️ Nothing was recorded. Tap ⏺ Record again (allow Camera + Microphone).';stop();return}
+    lastBlob=new Blob(chunks,{type:recorder.mimeType||'video/mp4'});$('playback').src=URL.createObjectURL(lastBlob);$('done').style.display='block';stop()};
+  recorder.start(1000); recUI(true);
+}
+// iPhone: word-follow and the recording share one microphone. If the phone takes the mic away
+// from the recording, switch to "Move when I talk" and keep the recording alive.
+function guardTracks(){
+  if(!stream) return;
+  stream.getAudioTracks().concat(stream.getVideoTracks()).forEach(t=>{
+    t.onended=async()=>{
+      if(!(recorder&&recorder.state==='recording')) return;
+      try{if(rec){rec.onend=null;rec.abort()}}catch(e){}
+      clearInterval(watchdog); $('mode').value='pace';
+      try{recorder.onstop=null;recorder.stop()}catch(e){}
+      const keep=chunks.slice(); stream=null; await getStream(true); guardTracks();
+      newRecorder(); if(keep.length) chunks=keep.concat(chunks);
+      status.textContent='ℹ️ This iPhone cannot follow words while recording: switched to "Move when I talk". Keep going.';
+    };
+  });
+}
+$('bRec').onclick=async()=>{
+  if(recorder&&recorder.state==='recording'){recorder.stop();return}
+  if(!window.MediaRecorder){status.textContent='⚠️ This browser cannot record. Update iOS / use Safari.';return}
+  try{ await getStream(true); document.body.classList.add('camon'); $('bCam').classList.add('on'); }
+  catch(e){status.textContent='⚠️ Camera/Microphone not allowed. Safari: aA → Website Settings → Camera + Microphone → Allow.';return}
+  guardTracks();
+  try{ newRecorder(); }catch(e){status.textContent='⚠️ Could not start recording: '+e.message;return}
+  if(!running) start();
+  setTimeout(()=>{ if(recorder&&recorder.state==='recording'&&!chunks.length&&Date.now()-recStart>2500) status.textContent='⚠️ Recording has no data yet: tap ⏹ then ⏺ again'; },3000);
 };
 $('bShare').onclick=async()=>{
   if(!lastBlob) return; const ext=(lastBlob.type.includes('mp4')?'mp4':'webm'); const f=new File([lastBlob],`max-take-${Date.now()}.${ext}`,{type:lastBlob.type});
