@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Max Teleprompter</title>
+<style>
+:root{--bg:#0b0b0c;--ink:#f4f1ea;--said:#5c574f;--now:#ffcf6b;--bar:#151517}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Segoe UI,Inter,Arial,sans-serif;overflow:hidden}
+#bar{position:fixed;top:0;left:0;right:0;display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:calc(env(safe-area-inset-top) + 6px) 10px 8px;background:var(--bar);z-index:5;font-size:14px}
+#bar button,#bar select{background:#26262a;color:var(--ink);border:1px solid #3a3a40;border-radius:9px;padding:9px 11px;font-size:15px;min-height:40px}
+#bar button.on{background:var(--now);color:#111;border-color:var(--now)}
+#bar button.rec.on{background:#e5484d;border-color:#e5484d;color:#fff}
+#bar label{display:flex;align-items:center;gap:6px;color:#bbb}
+#bar input[type=range]{width:110px}
+#status{flex-basis:100%;color:#ffd98a;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#meter{display:inline-block;width:60px;height:8px;background:#333;border-radius:4px;overflow:hidden;vertical-align:middle}
+#meter i{display:block;height:100%;width:0;background:#7ee08a}
+#stage{position:absolute;left:0;right:0;bottom:0;overflow:hidden}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.0;transform:scaleX(-1);pointer-events:none}
+body.camon #cam{opacity:.35}
+#scroller{position:absolute;left:0;right:0;top:0;padding:18vh 7vw 85vh;transition:transform .3s ease-out}
+#text{font-size:var(--fs,44px);line-height:1.35;font-weight:650;max-width:1300px;margin:0 auto;text-shadow:0 2px 6px rgba(0,0,0,.8)}
+#text span.said{color:var(--said)}
+#text span.now{color:var(--now)}
+#text .br{display:block;height:.6em}
+#guide{position:absolute;left:0;right:0;top:18vh;border-top:2px solid rgba(255,207,107,.4);pointer-events:none;z-index:2}
+.mirror #text{transform:scaleX(-1)}
+#edit,#done{position:fixed;inset:0;background:#111;display:none;padding:calc(env(safe-area-inset-top) + 14px) 14px 14px;z-index:9}
+#edit textarea{width:100%;height:calc(100% - 64px);background:#1b1b1e;color:#eee;border:1px solid #333;border-radius:10px;padding:14px;font-size:17px;line-height:1.5}
+.big{margin-top:10px;background:var(--now);color:#111;border:0;border-radius:10px;padding:12px 18px;font-size:17px}
+#done video{width:100%;max-height:65vh;background:#000;border-radius:10px}
+#done p{color:#ccc}
+</style>
+</head>
+<body>
+<div id="bar">
+  <select id="mode" title="How the text moves">
+    <option value="words">🎙️ Follow my words</option>
+    <option value="pace">🗣️ Move when I talk</option>
+    <option value="auto">▶️ Steady speed</option>
+  </select>
+  <button id="bGo">Start</button>
+  <button id="bCam">📷 Camera</button>
+  <button id="bRec" class="rec" disabled>⏺ Record</button>
+  <label>Speed <input id="speed" type="range" min="10" max="140" value="45"></label>
+  <label>Size <input id="size" type="range" min="26" max="110" value="44"></label>
+  <button id="bMirror">↔️</button>
+  <button id="bTop">⏮</button>
+  <button id="bEdit">✏️</button>
+  <span id="meter"><i></i></span>
+  <div id="status">Ready. Pick a mode, then Start.</div>
+</div>
+<div id="stage"><video id="cam" playsinline muted autoplay></video><div id="guide"></div><div id="scroller"><div id="text"></div></div></div>
+<div id="edit"><textarea id="ta"></textarea><button class="big" id="bSave">Save and back</button></div>
+<div id="done"><video id="playback" playsinline controls></video><p>Your take is ready.</p><button class="big" id="bShare">💾 Save / Share</button> <button class="big" id="bClose">Back</button></div>
+
+<script>
+{
+const DEFAULT = `When people build a luxury home, they think about the kitchen, the floors, the lights.
+But the most important part is the one you never see.
+The walls. The roof. The shell of the house.
+That shell decides how your home feels for the next fifty years.
+
+I'm Max. I'm a civil engineer.
+For twenty-five years I've built with steel, with concrete, with wood, and with ICF.
+So today I want to tell you, honestly, what I learned.
+
+I started with steel. Strong and straight. But steel lets the cold in if you're not careful.
+Then concrete. Very strong, very quiet, it doesn't burn.
+In Vancouver I built homes with wood. Fast and easy. But I also saw water damage, mold, and noise.
+Then I found ICF: concrete inside, insulation on both sides.
+And in Florida, with hurricanes, I used ICF with insulated panels.
+That's when I understood: this is the best shell for a home.
+
+Think of it like three levels.
+Level one: wood. It's the normal way. It costs less. But it can burn, it can rot, and you hear everything.
+Level two: steel. Stronger and straighter. But it needs very good insulation, or you lose heat.
+Level three: concrete walls with insulation built in, and a concrete roof and floors.
+It costs more at the start. But it is the strongest, the quietest and the safest.
+
+So what do you actually feel living in it?
+It's quiet. You don't hear the street.
+It's warm in winter and cool in summer, without a big bill.
+No rot, no mold, nothing for water to destroy.
+It doesn't burn like wood.
+It stands up to strong storms.
+And it lasts a hundred years.
+It's also the easiest way to a net-zero home.
+
+Yes, it costs more at the beginning.
+For the walls, usually around five to ten percent of the building cost.
+But you get it back. Every month, on your energy bill. Every year, in less repairs.
+I call it insurance you pay once.
+And it protects your family and your money for decades.
+
+For me, luxury is not only what you see.
+Luxury is a home that is quiet, safe, healthy and easy to live in, for a long time.
+If you were building your home today, which level would you choose?
+In the next video, I'll show you what's inside an ICF wall.`;
+
+const $=id=>document.getElementById(id);
+const textEl=$('text'), scroller=$('scroller'), status=$('status'), stage=$('stage');
+const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mode').value = isIOS ? 'pace' : (SR ? 'words' : 'pace');
+let script=DEFAULT; try{script=localStorage.getItem('maxScript')||DEFAULT}catch(e){}
+let words=[],spans=[],pos=0,offset=0,running=false,raf=null,rec=null,stream=null,analyser=null,recorder=null,chunks=[],lastBlob=null,heardCount=0,talking=0;
+
+function layout(){stage.style.top=$('bar').offsetHeight+'px'}
+window.addEventListener('resize',layout);
+const norm=w=>w.toLowerCase().replace(/[’']/g,"'").replace(/[^a-z0-9']/g,'');
+function render(){
+  textEl.innerHTML='';words=[];spans=[];
+  script.split('\n').forEach(line=>{
+    if(!line.trim()){const b=document.createElement('span');b.className='br';textEl.appendChild(b);return}
+    line.split(/\s+/).filter(Boolean).forEach(w=>{const s=document.createElement('span');s.textContent=w+' ';textEl.appendChild(s);spans.push(s);words.push(norm(w))});
+    textEl.appendChild(document.createElement('br'));
+  });
+  pos=0;paint();move(0);
+}
+function paint(){spans.forEach((s,i)=>{s.className=i<pos?'said':(i<pos+3?'now':'')})}
+function move(px){offset=Math.max(0,px);scroller.style.transform=`translateY(${-offset}px)`}
+function follow(){const s=spans[Math.min(pos,spans.length-1)];if(s)move(s.offsetTop-textEl.offsetTop)}
+function posFromOffset(){ // keep highlight in step when scrolling by pace/auto
+  const base=textEl.offsetTop;let i=pos;
+  while(i<spans.length-1 && spans[i].offsetTop-base < offset) i++;
+  if(i!==pos){pos=i;paint()}
+}
+
+/* ---- microphone + camera (one stream, iPhone-safe) ---- */
+async function getStream(withVideo){
+  if(stream && (!withVideo || stream.getVideoTracks().length)) return stream;
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:withVideo?{facingMode:'user',width:{ideal:1080},height:{ideal:1920}}:false});
+  const ac=new (window.AudioContext||window.webkitAudioContext)();
+  const src=ac.createMediaStreamSource(stream); analyser=ac.createAnalyser(); analyser.fftSize=1024; src.connect(analyser);
+  if(withVideo){$('cam').srcObject=stream;document.body.classList.add('camon');$('bRec').disabled=false}
+  return stream;
+}
+const buf=new Float32Array(1024);
+function level(){ if(!analyser) return 0; analyser.getFloatTimeDomainData(buf); let s=0; for(const v of buf) s+=v*v; return Math.sqrt(s/buf.length); }
+
+/* ---- loop: pace mode + auto mode + meter ---- */
+let last=0, noise=0.01;
+function loop(t){
+  const dt=last?Math.min((t-last)/1000,0.1):0; last=t;
+  const lv=level(); $('meter').firstChild.style.width=Math.min(100,lv*900)+'%';
+  const mode=$('mode').value, sp=+$('speed').value;
+  if(running && mode==='auto'){ scroller.style.transition='none'; move(offset+dt*sp); posFromOffset(); }
+  if(running && mode==='pace'){
+    if(lv<noise*1.5) noise=noise*0.995+lv*0.005;          // learn the room noise
+    const speaking = lv > Math.max(0.02, noise*3);
+    talking = speaking ? Math.min(talking+dt,1) : Math.max(talking-dt*2,0);
+    if(talking>0.13){ scroller.style.transition='none'; move(offset+dt*sp); posFromOffset(); }
+  }
+  raf=requestAnimationFrame(loop);
+}
+
+/* ---- word follow (Chrome/desktop; iOS restarts itself) ---- */
+function match(heard,isNew){
+  const h=heard.split(/\s+/).map(norm).filter(Boolean).slice(-6); if(!h.length) return;
+  let best=-1,bestScore=0; const from=Math.max(0,pos-8),to=Math.min(words.length,pos+60);
+  for(let i=from;i<to;i++){let sc=0,j=i;for(let k=0;k<h.length;k++){for(let d=0;d<3&&j+d<words.length;d++){if(words[j+d]===h[k]||(h[k].length>3&&words[j+d].startsWith(h[k].slice(0,4)))){sc++;j=j+d+1;break}}}
+    if(sc>bestScore){bestScore=sc;best=j}}
+  if(best>pos && bestScore>=(h.length>=3?2:1)) pos=Math.min(best,words.length);
+  else if(isNew>0) pos=Math.min(pos+isNew,words.length);
+  paint(); scroller.style.transition=''; follow();
+}
+function startWords(){
+  if(!SR){status.textContent='This browser has no word-follow. Using "Move when I talk".';$('mode').value='pace';return}
+  rec=new SR(); rec.lang='en-US'; rec.continuous=!isIOS; rec.interimResults=true;
+  rec.onresult=e=>{let t='';for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript+' ';
+    const n=t.trim().split(/\s+/).length, isNew=Math.max(0,n-heardCount); heardCount=n;
+    if(e.results[e.results.length-1].isFinal) heardCount=0;
+    status.textContent='👂 '+t.trim().split(/\s+/).slice(-7).join(' '); match(t,Math.min(isNew,3));};
+  rec.onerror=e=>{const m={'not-allowed':'Microphone blocked: allow it for this site','no-speech':'No speech heard','audio-capture':'No microphone found','network':'Word-follow needs internet'};status.textContent='⚠️ '+(m[e.error]||e.error)};
+  rec.onend=()=>{heardCount=0;if(running&&$('mode').value==='words')setTimeout(()=>{try{rec.start()}catch(e){}},120)}; // iOS stops after each phrase: restart
+  try{rec.start();status.textContent='🎙️ Listening: start talking'}catch(e){status.textContent='Could not start word-follow'}
+}
+
+/* ---- start / stop ---- */
+async function start(){
+  const mode=$('mode').value;
+  try{
+    if(mode!=='auto' || document.body.classList.contains('camon')) await getStream(document.body.classList.contains('camon'));
+  }catch(e){status.textContent='⚠️ Microphone/camera not allowed. In Safari: aA → Website Settings → Allow.';return}
+  running=true; $('bGo').textContent='Pause'; $('bGo').classList.add('on'); last=0;
+  if(mode==='words') startWords(); else status.textContent= mode==='pace'?'🗣️ Talk: the text moves while you speak, stops when you stop':'▶️ Steady scroll';
+}
+function stop(){running=false;$('bGo').textContent='Start';$('bGo').classList.remove('on');if(rec)try{rec.onend=null;rec.stop()}catch(e){}status.textContent='Paused';scroller.style.transition=''}
+$('bGo').onclick=()=>running?stop():start();
+$('mode').onchange=()=>{if(running){stop();start()}};
+$('bCam').onclick=async()=>{
+  if(document.body.classList.contains('camon')){document.body.classList.remove('camon');$('bRec').disabled=true;$('bCam').classList.remove('on');return}
+  try{await getStream(true);$('bCam').classList.add('on');status.textContent='📷 Camera on: text stays near the lens'}catch(e){status.textContent='⚠️ Camera not allowed'}
+};
+$('bRec').onclick=()=>{
+  if(recorder&&recorder.state==='recording'){recorder.stop();return}
+  if(!stream||!window.MediaRecorder){status.textContent='Recording not supported here';return}
+  const type=['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||'';
+  chunks=[]; recorder=new MediaRecorder(stream,type?{mimeType:type,videoBitsPerSecond:6000000}:undefined);
+  recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  recorder.onstop=()=>{lastBlob=new Blob(chunks,{type:recorder.mimeType||'video/mp4'});$('playback').src=URL.createObjectURL(lastBlob);$('done').style.display='block';$('bRec').classList.remove('on');$('bRec').textContent='⏺ Record';stop()};
+  recorder.start(1000); $('bRec').classList.add('on'); $('bRec').textContent='⏹ Stop'; if(!running) start();
+};
+$('bShare').onclick=async()=>{
+  if(!lastBlob) return; const ext=(lastBlob.type.includes('mp4')?'mp4':'webm'); const f=new File([lastBlob],`max-take-${Date.now()}.${ext}`,{type:lastBlob.type});
+  try{ if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Max take'});return} }catch(e){}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove();
+};
+$('bClose').onclick=()=>{$('done').style.display='none'};
+$('size').oninput=e=>{document.documentElement.style.setProperty('--fs',e.target.value+'px');follow()};
+$('bMirror').onclick=e=>{document.body.classList.toggle('mirror');e.target.classList.toggle('on')};
+$('bTop').onclick=()=>{pos=0;paint();scroller.style.transition='';move(0)};
+$('bEdit').onclick=()=>{stop();$('ta').value=script;$('edit').style.display='block'};
+$('bSave').onclick=()=>{script=$('ta').value;try{localStorage.setItem('maxScript',script)}catch(e){}$('edit').style.display='none';render()};
+document.addEventListener('keydown',e=>{if($('edit').style.display==='block')return;
+  if(e.code==='Space'){e.preventDefault();running?stop():start()}
+  if(e.key==='ArrowDown'){e.preventDefault();pos=Math.min(pos+5,words.length);paint();follow()}
+  if(e.key==='ArrowUp'){e.preventDefault();pos=Math.max(pos-5,0);paint();follow()}});
+stage.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+let ty=null; stage.addEventListener('touchstart',e=>{ty=e.touches[0].clientY});
+stage.addEventListener('touchend',e=>{if(ty===null)return;const dy=ty-e.changedTouches[0].clientY;if(Math.abs(dy)>30){pos=Math.max(0,Math.min(words.length,pos+(dy>0?6:-6)));paint();scroller.style.transition='';follow()}ty=null});
+layout(); render(); raf=requestAnimationFrame(loop);
+if(!window.isSecureContext) status.textContent='⚠️ Open this from the https link (not a file) so the mic can work.';
+}
+</script>
+</body>
+</html>
