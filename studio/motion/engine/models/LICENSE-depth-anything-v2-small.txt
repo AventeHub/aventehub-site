@@ -1,0 +1,1 @@
+Depth Anything V2 Small (ONNX export by onnx-community) — Apache-2.0 — https://huggingface.co/depth-anything/Depth-Anything-V2-Small
