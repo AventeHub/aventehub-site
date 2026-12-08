@@ -11,7 +11,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Segoe UI,Inter,Arial,sans-serif;overflow:hidden}
-#bar{position:fixed;top:0;left:0;right:0;display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:calc(env(safe-area-inset-top) + 6px) 10px 8px;background:var(--bar);z-index:5;font-size:14px}
+#bar{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);background:var(--bar);z-index:5;font-size:14px}
 #bar button,#bar select{background:#26262a;color:var(--ink);border:1px solid #3a3a40;border-radius:9px;padding:9px 11px;font-size:15px;min-height:40px}
 #bar button.on{background:var(--now);color:#111;border-color:var(--now)}
 #bar button.rec.on{background:#e5484d;border-color:#e5484d;color:#fff}
@@ -20,7 +20,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Se
 #status{flex-basis:100%;color:#ffd98a;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #meter{display:inline-block;width:60px;height:8px;background:#333;border-radius:4px;overflow:hidden;vertical-align:middle}
 #meter i{display:block;height:100%;width:0;background:#7ee08a}
-#stage{position:absolute;left:0;right:0;bottom:0;overflow:hidden}
+#stage{position:absolute;left:0;right:0;top:0;overflow:hidden}
 #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.0;transform:scaleX(-1);pointer-events:none}
 body.camon #cam{opacity:.35}
 #scroller{position:absolute;left:0;right:0;top:0;padding:18vh 7vw 85vh;transition:transform .3s ease-out}
@@ -61,57 +61,111 @@ body.camon #cam{opacity:.35}
 
 <script>
 {
-const DEFAULT = `When people build a luxury home, they think about the kitchen, the floors, the lights.
-But the most important part is the one you never see.
-The walls. The roof. The shell of the house.
-That shell decides how your home feels for the next fifty years.
+const DEFAULT = `When you think of a luxury home… what do you see?
+Floor-to-ceiling glass?
+A floating staircase?
+Hidden light lines in the ceiling?
+A kitchen that looks like a piece of art?
 
-I'm Max. I'm a civil engineer.
-For twenty-five years I've built with steel, with concrete, with wood, and with ICF.
-So today I want to tell you, honestly, what I learned.
+Yes. That's luxury.
+But there's another luxury… one you never see.
+Luxury in the shell.
+The walls, the roof, and the floors that hold it all together.
 
-I started with steel. Strong and straight. But steel lets the cold in if you're not careful.
-Then concrete. Very strong, very quiet, it doesn't burn.
-In Vancouver I built homes with wood. Fast and easy. But I also saw water damage, mold, and noise.
-Then I found ICF: concrete inside, insulation on both sides.
-And in Florida, with hurricanes, I used ICF with insulated panels.
-That's when I understood: this is the best shell for a home.
+The first luxury you see.
+The second one you feel… every single day.
+Quiet… or loud.
+Warm… or cold.
+Safe in a storm… or not.
 
-Think of it like three levels.
-Level one: wood. It's the normal way. It costs less. But it can burn, it can rot, and you hear everything.
-Level two: steel. Stronger and straighter. But it needs very good insulation, or you lose heat.
-Level three: concrete walls with insulation built in, and a concrete roof and floors.
-It costs more at the start. But it is the strongest, the quietest and the safest.
+I'm Max.
+I started as a civil engineer.
+Then I ran big projects as a senior project manager.
+And I've done land development, the whole way.
+I've stood on an empty field… with nothing on it.
+Then come the approvals… the roads… the water, the power…
+the foundations… the homes…
+and finally, the day a family gets the keys.
+I've done every step of that journey myself.
+Twenty-five years. And I've built with everything.
 
-So what do you actually feel living in it?
-It's quiet. You don't hear the street.
-It's warm in winter and cool in summer, without a big bill.
-No rot, no mold, nothing for water to destroy.
+Steel taught me strength.
+Concrete taught me silence.
+Wood, in Vancouver, showed me what water, mold and noise can do to a beautiful home…
+so right there, I switched to ICF.
+In Florida, the hurricanes proved it: ICF walls, insulated metal roofs.
+And here in Toronto, I took the last step:
+ICF walls… with insulated concrete roofs and floors.
+One shell.
+
+So let me make it simple.
+There are four levels.
+
+Level one: wood.
+Wood walls, a wood roof. It's what most homes are made of. Fast. Cheaper.
+But it can burn. It can rot.
+And here in Toronto, think about the snow.
+Tons of it sitting on a wood roof all winter…
+it melts, it freezes, it finds every gap…
+and that water ends up inside your walls.
+And you hear your neighbour's TV.
+
+Level two: steel.
+Stronger. Straighter.
+But without serious insulation, the cold walks in through the walls… and the heat escapes through the roof.
+
+Level three: concrete.
+Now we're talking. Strong. Quiet. It doesn't burn.
+But here's what most people don't know:
+concrete alone is cold. It pulls the heat right out of your home.
+So you still have to fight for comfort.
+
+Level four: concrete and insulation, built as one.
+Walls of concrete, wrapped in insulation on both sides.
+A roof and floors made the same way: insulated concrete decks.
+The strength of concrete… with the warmth it never had on its own.
+Walls, roof and floors working as one shell.
+This is the system I use for my best homes.
+
+What do you feel living in it?
+Close the door… and the street disappears.
+Rain on the roof? You don't even hear it.
+Snow on the roof? It sits on solid concrete, not on wood.
+Winter outside, warm inside, without a crazy bill.
+No rot. No mold. Nothing for water to eat.
 It doesn't burn like wood.
-It stands up to strong storms.
-And it lasts a hundred years.
-It's also the easiest way to a net-zero home.
+It stands up to storms that tear other roofs off.
+And it's built to last a hundred years.
 
-Yes, it costs more at the beginning.
-For the walls, usually around five to ten percent of the building cost.
-But you get it back. Every month, on your energy bill. Every year, in less repairs.
-I call it insurance you pay once.
-And it protects your family and your money for decades.
+Does it cost more?
+Yes. A little more at the start, on the shell.
+But it pays you back… in more ways than people think.
+A smaller heating and cooling system, from day one.
+A much lower energy bill, every single month.
+Almost nothing to repair: no rot, no mold, nothing to replace.
+Lower insurance. Insurers price your home by what it's made of…
+and concrete is a lower risk than wood: less fire, less storm damage.
+From Florida to Toronto, it's the same logic.
+And if it's certified energy-efficient, you can even get part of your mortgage insurance back.
+I call it insurance you only pay once.
 
-For me, luxury is not only what you see.
-Luxury is a home that is quiet, safe, healthy and easy to live in, for a long time.
-If you were building your home today, which level would you choose?
-In the next video, I'll show you what's inside an ICF wall.`;
+So here's my question for you:
+if you were building your dream home today…
+would you choose only the luxury you see…
+or also the luxury you feel?
+
+Tell me in the comments.
+And in the next video, I'll open up this shell and show you exactly what's inside the walls and the roof.`;
 
 const $=id=>document.getElementById(id);
 const textEl=$('text'), scroller=$('scroller'), status=$('status'), stage=$('stage');
 const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 $('mode').value = SR ? 'words' : 'pace';
-let script=DEFAULT; try{script=localStorage.getItem('maxScript')||DEFAULT}catch(e){}
+let script=DEFAULT; try{const c=localStorage.getItem('sharedScriptCache'); if(c&&c.trim())script=c;}catch(e){}
 let words=[],spans=[],pos=0,offset=0,running=false,raf=null,rec=null,stream=null,analyser=null,recorder=null,chunks=[],lastBlob=null,heardCount=0,talking=0;
 
-function layout(){stage.style.top=$('bar').offsetHeight+'px'}
+function layout(){stage.style.top='0px';stage.style.bottom=$('bar').offsetHeight+'px'}
 window.addEventListener('resize',layout);
 const norm=w=>w.toLowerCase().replace(/[’']/g,"'").replace(/[^a-z0-9']/g,'');
 function render(){
@@ -359,7 +413,7 @@ $('size').oninput=e=>{document.documentElement.style.setProperty('--fs',e.target
 $('bMirror').onclick=e=>{document.body.classList.toggle('mirror');e.target.classList.toggle('on')};
 $('bTop').onclick=()=>{pos=0;paint();scroller.style.transition='';move(0)};
 $('bEdit').onclick=()=>{stop();$('ta').value=script;$('edit').style.display='block'};
-$('bSave').onclick=()=>{script=$('ta').value;try{localStorage.setItem('maxScript',script)}catch(e){}$('edit').style.display='none';render()};
+$('bSave').onclick=()=>{script=$('ta').value;try{localStorage.setItem('sharedScriptCache',script)}catch(e){}$('edit').style.display='none';render();status.textContent='Saved on this device. For every device, the team updates the shared script.'};
 document.addEventListener('keydown',e=>{if($('edit').style.display==='block')return;
   if(e.code==='Space'){e.preventDefault();running?stop():start()}
   if(e.key==='ArrowDown'){e.preventDefault();pos=Math.min(pos+5,words.length);paint();follow()}
@@ -368,6 +422,14 @@ stage.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
 let ty=null; stage.addEventListener('touchstart',e=>{ty=e.touches[0].clientY});
 stage.addEventListener('touchend',e=>{if(ty===null)return;const dy=ty-e.changedTouches[0].clientY;if(Math.abs(dy)>30){pos=Math.max(0,Math.min(words.length,pos+(dy>0?6:-6)));paint();scroller.style.transition='';follow()}ty=null});
 layout(); render(); raf=requestAnimationFrame(loop);
+/* Shared script: one place to change it (studio/prompter/script.json). Every device fetches the latest on open. */
+fetch('/studio/prompter/script.json?t='+Date.now()).then(r=>r.ok?r.json():null).then(j=>{
+  if(j&&typeof j.text==='string'&&j.text.trim()&&j.text!==script){
+    script=j.text; try{localStorage.setItem('sharedScriptCache',script)}catch(e){}
+    if(!running) render();
+    status.textContent='Shared script loaded'+(j.updatedAt?(' · updated '+new Date(j.updatedAt).toLocaleString()):'');
+  }
+}).catch(()=>{});
 if(!window.isSecureContext) status.textContent='⚠️ Open this from the https link (not a file) so the mic can work.';
 }
 </script>
