@@ -127,6 +127,26 @@
  ],
  "redirects": [
   {
+   "source": "/running-light-strip/",
+   "destination": "/lighting-pack/",
+   "permanent": false
+  },
+  {
+   "source": "/running-light-strip/model/",
+   "destination": "/lighting-pack/",
+   "permanent": false
+  },
+  {
+   "source": "/wpc-interior-doors/",
+   "destination": "/door-pack/",
+   "permanent": false
+  },
+  {
+   "source": "/wpc-interior-doors/model/",
+   "destination": "/door-pack/",
+   "permanent": false
+  },
+  {
    "source": "/prompter",
    "destination": "/studio/prompter/",
    "permanent": false
